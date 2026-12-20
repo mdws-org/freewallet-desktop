@@ -1,6 +1,10 @@
 # Changelog
 
-Releases of this fork. Upstream's history ends at 2.0.4 (jdogresorg/freewallet-desktop, commit `fdb7f2f`).
+Releases of this fork. Upstream is jdogresorg/freewallet-desktop; its releases are merged in as noted below.
+
+## 2.2.0 - unreleased
+
+- Merged upstream FreeWallet 2.1.0 (jdogresorg/freewallet-desktop `662b09c`): Taproot addresses and sends, bitcoinjs-lib 6.1.8, text-only tooltips, hardware wallet, DEX, MPMA and dispenser fixes, SoChain v3 balance lookups. Upstream's own entry is under Upstream releases below.
 
 ## 2.1.3 - 2026-11-06
 
@@ -58,7 +62,24 @@ First release of the fork. Apple Silicon only. The bundle has an ad-hoc signatur
 
 ## Upstream releases
 
-The entries below are the upstream changelog as it stood at the fork point, kept as they were.
+The entries below are the upstream changelog, kept as upstream wrote it.
+
+Version 2.1.0 - November 30th, 2026
+- Updated the Taproot library to bitcoinjs-lib 6.1.8 and made tooltips text-only to close Bootstrap XSS paths.
+- Fixed fee estimation opening the hardware wallet signer early (#203).
+- Stopped MPMA sends from hardware wallet addresses before a transaction is created (#124).
+- Preloaded balances for every wallet address (#39).
+- Updated the runtime to NW.js v0.121.0.
+- Updated jQuery, Bootstrap, CryptoJS, Highcharts, jQuery UI, Moment, async, bootstrap-select, and tiny-secp256k1.
+- Added Taproot addresses, sending to and from Taproot, and the Counterparty Taproot data encoding.
+- Fixed DEX divisibility, duplicate BTCpay and pair errors (#87, #89, #104, #194, #231).
+- Fixed MPMA divisibility, fee estimates for long descriptions, and lost descriptions on lock (#49, #190, #197, #242, #257).
+- Fixed dispenser close, dispenser prices, stale block data, Verify decoding and URI dialogs (#222, #224, #263, #268, #273, #275).
+- Fixed Tor fallbacks, broadcast error messages and the Exchange table paging (#40, #45, #270).
+- Moved balance lookups to SoChain v3 and testnet lookups to testnet4 (#274).
+- macOS build is a notarized universal app for Apple Silicon and Intel.
+- Windows builds are unsigned with published SHA-256 checksums and also install on Windows on ARM.
+- Dropped the linux32 build because NW.js no longer ships it.
 
 Version 2.0.4 - August 1st, 2025
 - migrated `get_running_info` to v2 API

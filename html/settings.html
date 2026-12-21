@@ -719,7 +719,7 @@ $(document).ready(function(){
         FW.DONATE_STATUS = val;
         FW.DONATE_COUNT  = 0; // reset count on any status change
         ls.setItem('donateCount', FW.DONATE_COUNT);
-        if(val==1){
+        if(val==0){
             ls.removeItem('donateStatus');
         } else {
             ls.setItem('donateStatus', val);

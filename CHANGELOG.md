@@ -4,6 +4,7 @@ Releases of this fork. Upstream is jdogresorg/freewallet-desktop; its releases a
 
 ## 2.2.0 - unreleased
 
+- The Automatic Donation System is off by default, and the agreement dialog at first start is gone. A wallet donates only after a setting other than Disabled is chosen in Settings, Preferences. An install that was on the old default (Enabled, never changed) stops donating; a percentage setting chosen earlier is kept.
 - Merged upstream FreeWallet 2.1.0 (jdogresorg/freewallet-desktop `662b09c`): Taproot addresses and sends, bitcoinjs-lib 6.1.8, text-only tooltips, hardware wallet, DEX, MPMA and dispenser fixes, SoChain v3 balance lookups. Upstream's own entry is under Upstream releases below.
 
 ## 2.1.3 - 2026-11-06

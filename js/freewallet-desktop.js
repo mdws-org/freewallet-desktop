@@ -172,7 +172,7 @@ FW.DONATE_DEFAULT = 1000;                             // 1,000 satoshis
 FW.DONATE_TRIGGER = 25000;                            // 25,000 satoshis (amount at which donation is actually added to a tx)
 FW.DONATE_TOTAL   = ls.getItem('donateTotal')   || 0; // Track total donation until we hit FW.DONATE_TRIGGER
 FW.DONATE_COUNT   = ls.getItem('donateCount')   || 0; // Track number of transactions
-FW.DONATE_STATUS  = ls.getItem('donateStatus')  || 1; // 1=enabled, 0=disabled, #=% of txs
+FW.DONATE_STATUS  = ls.getItem('donateStatus')  || 0; // 0=disabled (default), 1=enabled, #=% of txs
 FW.DONATE_ADDRESS = ls.getItem('donateAddress') || 'bc1qd0nateja8l9am8tqpzjn9uazhf6dlp9qer2tra';
 FW.DONATE_AMOUNT  = ls.getItem('donateAmount')  || FW.DONATE_DEFAULT;
 
@@ -205,10 +205,6 @@ $(document).ready(function(){
     // If user has not already agreed to license agreement, display it
     if(parseInt(ls.getItem('licenseAgreementAccept'))!=1)
         dialogLicenseAgreement();
-
-    // If user has not already agreed to Automatic Donation System (ADS) agreement, display it
-    if(parseInt(ls.getItem('donateAgreementAccept'))!=1)
-        dialogDonateAgreement();
 
     // Load the server information
     var info = ls.getItem('serverInfo');
@@ -5492,31 +5488,6 @@ function dialogLicenseAgreement(allowClose=false){
 }
 
 
-// 'Automatic Donation System (ADS) Agreement' dialog box
-function dialogDonateAgreement(){
-    BootstrapDialog.show({
-        type: 'type-default',
-        cssClass: 'dialog-donate-agreement',
-        closable: false,
-        closeByBackdrop: false,
-        title: '<i class="fa fa-lg fa-fw fa-info-circle"></i> Automatic Donation System (ADS) Agreement',
-        message: $('<div></div>').load('html/donate.html'),
-        buttons:[{
-            label: 'Ok',
-            icon: 'fa fa-lg fa-fw fa-thumbs-up',
-            cssClass: 'btn-success', 
-            hotkey: 13,
-            action: function(dialog){
-                if($('#dialog-donate-agreement-checkbox').is(':checked')){
-                    ls.setItem('donateAgreementAccept',1);
-                    dialog.close();
-                } else {
-                    $('#dialog-donate-agreement-confirm').effect( "shake", { times: 3, direction: 'up' }, 1000);
-                }
-            }
-        }]
-    });
-}
 
 // Handle displaying a context menu based on target
 function displayContextMenu(event){

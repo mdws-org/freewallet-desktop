@@ -2,7 +2,7 @@
 
 Releases of this fork. Upstream is jdogresorg/freewallet-desktop; its releases are merged in as noted below.
 
-## 2.2.0 - unreleased
+## 2.2.0 - 2026-12-21
 
 - Reducing an asset description to text no longer fetches images named in it. The description was parsed into a detached element, which still loads an `<img>`.
 - A `https://youtube.com/embed/` video (without `www`) plays; the frame policy listed only `www.youtube.com`, so it was blocked.

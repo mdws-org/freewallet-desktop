@@ -2,7 +2,12 @@
 
 Releases of this fork. Upstream is jdogresorg/freewallet-desktop; its releases are merged in as noted below.
 
-## 2.2.0 - unreleased
+## 2.2.1 - unreleased
+
+- Unlocking the wallet no longer freezes the window for a second or more. The password check now uses the runtime's native PBKDF2 and gives the same result as before, so every existing wallet and backup file opens unchanged.
+- New wallets, password changes and backup files use 600,000 PBKDF2 rounds, up from 310,000. An existing wallet is re-saved at 600,000 the next time its password unlocks it; the new record is checked before it replaces the old one. Version 2.2.0 can still open a wallet written at 600,000 rounds, more slowly.
+
+## 2.2.0 - 2026-12-21
 
 - Reducing an asset description to text no longer fetches images named in it. The description was parsed into a detached element, which still loads an `<img>`.
 - A `https://youtube.com/embed/` video (without `www`) plays; the frame policy listed only `www.youtube.com`, so it was blocked.

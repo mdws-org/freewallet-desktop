@@ -79,7 +79,7 @@ export function buildPolicy(root = ROOT) {
         "base-uri 'none'",
         "form-action 'none'",
         "frame-src https://www.youtube.com https://youtube.com https://w.soundcloud.com fwart:",
-        "connect-src https: http:",
+        "connect-src 'self' https: http:",
         "img-src 'self' https: http: data:",
         "media-src https: http: data:",
         "style-src 'self' 'unsafe-inline'",

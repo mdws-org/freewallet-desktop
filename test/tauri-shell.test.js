@@ -41,6 +41,18 @@ test('the Tauri shell policy allows no inline or eval script and no plain-http c
     assert.match(policy, /frame-ancestors 'none'/);
 });
 
+test('the Tauri shell policy lets the page load its own pages and reach each balance source', () => {
+    const connect = directive(shellPolicy(ROOT), 'connect-src');
+    // The app loads html/*.html into the page with XHR.
+    assert.ok(connect.includes("'self'"), "connect-src lacks 'self'");
+    const app = readFileSync(join(ROOT, 'js', 'freewallet-desktop.js'), 'utf8');
+    const start = app.indexOf('function getBTCBalance(');
+    const body = app.slice(start, app.indexOf('\n}\n', start));
+    const origins = [...body.matchAll(/'(https:\/\/[^/']+)/g)].map(m => m[1]);
+    assert.ok(origins.length >= 3, 'no balance sources found');
+    for (const origin of new Set(origins)) assert.ok(connect.includes(origin), origin + ' is not in connect-src');
+});
+
 test('the Tauri shell policy frames only the players and the artwork viewer', () => {
     assert.deepEqual(directive(shellPolicy(ROOT), 'frame-src'),
         ['https://www.youtube.com', 'https://youtube.com', 'https://w.soundcloud.com', 'fwart:']);

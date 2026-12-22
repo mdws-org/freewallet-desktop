@@ -594,6 +594,42 @@ function changeWalletPassword( newPassword ){
     return writeVault(mk.descriptor);
 }
 
+// Re-key an unlocked wallet at the current default round count when its stored
+// count is lower (WalletCrypto.needsUpgrade). The password must be the one that
+// opens the vault. The new record is proven to open with that password and to
+// decrypt to the same wallet and keys before it replaces the old one, and it is
+// read back afterwards; on any failure the old record and session key stay.
+// Returns true only when the vault was re-keyed.
+function upgradeWalletKdf( password ){
+    var v = readVault();
+    if(!v || !WalletCrypto.needsUpgrade(v.crypto)) return false;
+    var oldKey = FW.WALLET_ENCKEY,
+        wallet = getWallet();
+    if(!oldKey || wallet===null || wallet===undefined) return false;
+    if(!WalletCrypto.verifyPassword(password, v.crypto)) return false;
+    var keys = JSON.stringify(FW.WALLET_KEYS),
+        mk   = WalletCrypto.makeCrypto(password);
+    if(!WalletCrypto.verifyPassword(password, mk.descriptor)) return false;
+    if(WalletCrypto.decrypt(WalletCrypto.encrypt(wallet, mk.keyset), mk.keyset)!==wallet) return false;
+    var oldRecord = ls.getItem('walletVault'),
+        ok = false;
+    try {
+        FW.WALLET_ENCKEY = mk.keyset;
+        writeVault(mk.descriptor);
+        var w = readVault();
+        ok = !!w && !!w.crypto && w.crypto.iter===mk.descriptor.iter &&
+             WalletCrypto.decrypt(w.wallet, mk.keyset)===wallet &&
+             WalletCrypto.decrypt(w.keys, mk.keyset)===keys;
+    } catch(e){
+        ok = false;
+    }
+    if(!ok){
+        FW.WALLET_ENCKEY = oldKey;
+        ls.setItem('walletVault', oldRecord);
+    }
+    return ok;
+}
+
 // Migrate a legacy (v1) wallet to v2 on unlock, backing up the old blobs and
 // verifying the new ones decrypt back to the identical plaintext before the old
 // ones are replaced. The backup is discarded only on the next successful v2
@@ -4768,6 +4804,10 @@ function dialogPassword( enable, callback, onCancel ){
                     if(!err){
                         dialog.close();
                         FW.WALLET_LAST_UNLOCKED = Date.now();
+                        // A vault stored at a lower round count is re-keyed now
+                        // that its password is proven.
+                        if(!rebuilt)
+                            upgradeWalletKdf(pass);
                         if(rebuilt){
                             dialogMessage('<i class="fa fa-lg fa-fw fa-unlock"></i> Wallet unlocked',
                                 'The stored wallet was damaged and has been rebuilt from the copy kept from before the encryption upgrade. Your wallet is now unlocked and available for use.');

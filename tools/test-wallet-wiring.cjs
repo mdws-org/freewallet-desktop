@@ -43,7 +43,7 @@ function extract(src, name) {
 
 const appSrc = fs.readFileSync(path.join(__dirname, '..', 'js', 'freewallet-desktop.js'), 'utf8');
 const names = ['readVault', 'writeVault', 'decryptWallet', 'persistWallet', 'encryptWallet',
-               'changeWalletPassword', 'migrateWalletToV2', 'recoverVaultFromV1Backup',
+               'changeWalletPassword', 'upgradeWalletKdf', 'migrateWalletToV2', 'recoverVaultFromV1Backup',
                'rebuildVaultFromV1', 'discardV1Backup', 'getWallet',
                'isValidWalletPassword', 'validateNewWalletPassword', 'lockWallet',
                'initWallet', 'checkBtcpayAuth', 'disableBtcpayAutopay',

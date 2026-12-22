@@ -11,6 +11,7 @@ use tauri::{Url, WebviewUrl, WebviewWindowBuilder};
 mod art_viewer;
 mod kdf;
 mod vault;
+mod wallet;
 #[cfg(feature = "test-hooks")]
 mod test_hooks;
 
@@ -35,6 +36,7 @@ fn navigation_allowed(url: &Url) -> bool {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default()
+        .manage(wallet::Wallet::default())
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_fs::init())
@@ -42,11 +44,35 @@ pub fn run() {
     #[cfg(not(feature = "test-hooks"))]
     let builder = builder
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![kdf::derive_wallet_key]);
+        .invoke_handler(tauri::generate_handler![
+            kdf::derive_wallet_key,
+            wallet::vault_open,
+            wallet::vault_create,
+            wallet::vault_set_password,
+            wallet::vault_import_key,
+            wallet::vault_lock,
+            wallet::vault_set_autopay,
+            wallet::vault_status,
+            wallet::vault_reveal_seed,
+            wallet::vault_reveal_key
+        ]);
     #[cfg(feature = "test-hooks")]
     let builder = builder
         .plugin(test_hooks::dialog_stand_in())
-        .invoke_handler(tauri::generate_handler![kdf::derive_wallet_key, test_hooks::test_report, test_hooks::test_snapshot]);
+        .invoke_handler(tauri::generate_handler![
+            kdf::derive_wallet_key,
+            wallet::vault_open,
+            wallet::vault_create,
+            wallet::vault_set_password,
+            wallet::vault_import_key,
+            wallet::vault_lock,
+            wallet::vault_set_autopay,
+            wallet::vault_status,
+            wallet::vault_reveal_seed,
+            wallet::vault_reveal_key,
+            test_hooks::test_report,
+            test_hooks::test_snapshot
+        ]);
     builder
         .setup(|app| {
             // nw.App.manifest.version is read synchronously by the page, so the

@@ -62,9 +62,44 @@ const API_ORIGINS = [
   'https://api.blockcypher.com',          // BTC balance/history/broadcast fallback
   'https://blockstream.info',             // BTC balance/history fallback
   'https://sochain.com',                  // BTC balance/history fallback (chain.so's API host)
+  'https://mempool.space',                // testnet transaction broadcast
+  'https://xcp.finance',                  // price oracle
+  'https://arweave.net',                  // ar: asset descriptions
+  'https://tokenscan.io',                 // transaction decoding, mainnet (js/BTNS-Decoder/transaction.js)
+  'https://testnet.tokenscan.io',         // transaction decoding, testnet
   'https://ipfs.io',                      // ipfs: asset descriptions
   'https://inscription-decoder.vercel.app', // ord: asset descriptions
 ];
+
+// Outside hosts the app's scripts and pages name but the page never requests.
+// test/shell-hosts.test.js fails when the app names a host that is neither in
+// API_ORIGINS nor here.
+export const HOSTS_NOT_FETCHED = {
+  'freewallet.io': 'links and the hardware-wallet pages open in the browser; the donation list is not requested under the shell',
+  'github.com': 'links opened in the browser, and comments',
+  'coindaddy.io': 'links opened in the browser',
+  'counterparty.io': 'links opened in the browser',
+  'docs.counterparty.io': 'links opened in the browser, and comments',
+  'bitcoin.org': 'link opened in the browser',
+  'chain.so': 'explorer link opened in the browser',
+  'www.blockstream.info': 'explorer link opened in the browser',
+  'live.blockcypher.com': 'explorer link opened in the browser',
+  'blockcypher.com': 'named in a comment',
+  'nakupanda.github.io': 'named in a comment',
+  'stackoverflow.com': 'named in a comment',
+  'www.ruzee.com': 'named in a comment',
+  'en.bitcoin.it': 'named in a comment',
+  'jpja.github.io': 'named in a comment',
+  'yahoo.com': 'part of an example in a comment',
+  'imgur.com': 'the name of an artwork service, compared against a description',
+  'public.tokenscan.io': 'placeholder text of a server field the shell hides',
+  'www.youtube.com': 'video player, a frame (frame-src)',
+  'youtube.com': 'video player, a frame (frame-src)',
+  'w.soundcloud.com': 'audio player, a frame (frame-src)',
+  'api.soundcloud.com': 'a track address handed to the audio player frame',
+  'i.imgur.com': 'artwork, shown through the artwork viewer frame',
+  'ipfsc.crystalsuite.com': 'artwork, shown through the artwork viewer frame',
+};
 
 // Images the page itself references (asset icons, NFT art served by the explorer).
 const IMG_ORIGINS = [

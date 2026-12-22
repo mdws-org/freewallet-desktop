@@ -373,14 +373,24 @@ const CUSTOM_SERVERS = {
   testnet: { host: '127.0.0.1', port: 14000, user: 'u', pass: 'p', ssl: false, api_host: '127.0.0.1', api_ssl: false },
 };
 
+// One read-only request to each host the shell allows that no balance lookup reaches.
+const OTHER_REQUESTS = [
+  'https://xcp.finance/api/XCP',
+  'https://mempool.space/testnet4/api/blocks/tip/height',
+  'https://arweave.net/info',
+  'https://tokenscan.io/api/network',
+  'https://testnet.tokenscan.io/api/network',
+];
+
 function serversScript(params) {
   return `(function (P) {
   function rep(t) { window.__TAURI_INTERNALS__.invoke('test_report', { text: String(t) }); }
-  var refused = [], own = [], errors = [];
+  var refused = [], own = [], outside = [], errors = [];
   window.addEventListener('error', function (e) { errors.push(e.message); });
   document.addEventListener('securitypolicyviolation', function (e) {
     if (e.blockedURI.indexOf(location.origin + '/') === 0) own.push(e.blockedURI);
     if (e.blockedURI.indexOf('http:') === 0 && e.blockedURI.indexOf('http://ipc.localhost') !== 0) refused.push(e.blockedURI);
+    if (e.blockedURI.indexOf('https:') === 0) outside.push(e.blockedURI);
   });
   rep('load phase=' + sessionStorage.getItem('fwTestPhase'));
   ${HEARTBEAT}
@@ -404,7 +414,8 @@ function serversScript(params) {
       loadPage('settings', function () { setTimeout(function () {
         var shown = $('#servers fieldset').filter(function () { return this.style.display !== 'none'; }).length;
         var notice = $('#servers-built-in');
-        rep('settings fieldsets=' + $('#servers fieldset').length + ' shown=' + shown + ' notice=' + (notice.length === 1 && notice.css('display') !== 'none'));
+        rep('settings fieldsets=' + $('#servers fieldset').length + ' shown=' + shown + ' notice=' + (notice.length === 1 && notice.css('display') !== 'none')
+          + ' donations=' + ($('#donations').length !== 1 ? 'missing' : $('#donations').css('display') === 'none' ? 'hidden' : 'shown'));
         // Press Save with a changed host, the way the page's own form does.
         $('#mainnet-cp-host').val('changed.example.org');
         $('#settings-form').submit();
@@ -416,11 +427,12 @@ function serversScript(params) {
           rep('balance type=' + typeof bal + ' sources=' + answered.join(','));
           rep('refused http=' + refused.length + (refused.length ? ' ' + refused.join(',') : ''));
           rep('refused own=' + own.length + (own.length ? ' ' + own.join(',') : ''));
+          rep('refused https=' + outside.length + (outside.length ? ' ' + outside.join(',') : ''));
           rep('page errors=' + errors.length + (errors.length ? ' ' + errors.join(' | ') : ''));
-          var before = refused.length;
-          $.get('http://example.org/fw-servers-check').always(function () {
+          var before = refused.length, beforeOutside = outside.length;
+          $.when($.get('http://example.org/fw-servers-check'), $.get('https://example.org/fw-servers-check')).always(function () {
             setTimeout(function () {
-              rep('control counted=' + (refused.length === before + 1));
+              rep('control counted=' + (refused.length === before + 1) + ' https=' + (outside.length === beforeOutside + 1));
               // Phase 1 refused to start over stored settings, so whatever is stored now is this check's.
               ls.removeItem('serverInfo');
               rep('cleaned stored=' + (ls.getItem('serverInfo') !== null));
@@ -428,9 +440,16 @@ function serversScript(params) {
             }, 500);
           });
         }
-        // Ask every source in turn, so each one's request is made, then the app's own chain.
+        // Ask every source in turn, so each one's request is made, then the hosts no
+        // balance lookup reaches, then the app's own chain.
+        function others() {
+          var left = P.others.length;
+          P.others.forEach(function (url) {
+            $.get(url).always(function () { if (--left === 0) { rep('others asked=' + P.others.length); updateBTCBalance(P.address, finish); } });
+          });
+        }
         (function next(i) {
-          if (i === sources.length) { updateBTCBalance(P.address, finish); return; }
+          if (i === sources.length) { others(); return; }
           getBTCBalance(P.address, sources[i], function () { answered.push(sources[i]); next(i + 1); });
         })(0);
         setTimeout(function () { finish('timeout'); }, 60000);
@@ -444,7 +463,7 @@ async function servers(app) {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'fw-servers-check-')));
   const script = join(dir, 'test.js');
   // The address is the well-known burn address: a balance lookup for it names no wallet.
-  writeFileSync(script, serversScript({ custom: JSON.stringify(CUSTOM_SERVERS), address: '1BitcoinEaterAddressDontSendf59kuE' }), { mode: 0o600 });
+  writeFileSync(script, serversScript({ custom: JSON.stringify(CUSTOM_SERVERS), address: '1BitcoinEaterAddressDontSendf59kuE', others: OTHER_REQUESTS }), { mode: 0o600 });
   const lines = [];
   const child = spawn(macosBinary(app), TAURI_ARGS, { env: { ...process.env, FW_TEST_SCRIPT: script }, stdio: ['ignore', 'pipe', 'inherit'], detached: true });
   try {
@@ -471,13 +490,15 @@ async function servers(app) {
   const want = [
     'servers builtIn=true cp=https://cp20-api.tokenscan.io:4001 api=https://cp20.tokenscan.io testnetApi=https://cp20-testnet.tokenscan.io testnetSsl=true stored=true',
     'save wrote=false stored=true',
-    'settings fieldsets=2 shown=0 notice=true',
+    'settings fieldsets=2 shown=0 notice=true donations=hidden',
     'submit host=cp20-api.tokenscan.io stored=true',
     'balance type=number sources=blockcypher,blockstream,chain.so',
     'refused http=0',
+    'others asked=5',
     'refused own=0',
+    'refused https=0',
     'page errors=0',
-    'control counted=true',
+    'control counted=true https=true',
     'cleaned stored=false',
   ];
   const missing = want.filter((w) => !lines.includes(w));

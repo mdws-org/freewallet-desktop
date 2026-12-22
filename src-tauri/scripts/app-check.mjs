@@ -145,21 +145,128 @@ function tauriScript(params) {
         rep('removed hasWallet=' + WalletBackup.hasWallet(ls));
         rep('done');
       } else {
-        // The password check blocks the page for seconds. On a host with a locked
-        // screen the reports after it arrive only if one is sent just before it.
-        rep('unlocking');
-        var key = isValidWalletPassword(P.walletPass);
-        rep('unlock key=' + !!key + ' decrypt=' + (key ? decryptWallet(key) : false));
-        rep('imported addr0=' + getWalletAddress(0) + ' selected=' + ls.getItem('walletAddress'));
-        // Only a wallet the test password opens is the one this check imported.
-        // The app's address refresh, still running with the wallet open, would
-        // write the wallet back after a reset, so reload at once and look again
-        // from the fresh page.
-        // The reset waits for the last report to be delivered: a reload drops reports still on their way.
-        sessionStorage.setItem('fwTestPhase', '3');
-        window.__TAURI_INTERNALS__.invoke('test_report', { text: 'resetting' }).then(function () {
-          if (key) resetWallet();
-          window.location.reload();
+        // Unlock through the app's own password dialog, the way a person does,
+        // counting the key derivations the page makes in JS meanwhile.
+        var pure = 0, realPbkdf2 = CryptoJS.PBKDF2;
+        CryptoJS.PBKDF2 = function () { pure++; return realPbkdf2.apply(CryptoJS, arguments); };
+        // The page is hidden while the screen is locked, and a hidden page's CSS
+        // transitions never end, so a dialog would neither finish opening nor be
+        // removed on close. Dialogs here open and close without transitions.
+        var still = document.createElement('style');
+        still.textContent = '.fade{transition:none!important}.modal.fade .modal-dialog{transition:none!important}';
+        document.head.appendChild(still);
+        // Close the message dialogs an attempt leaves, never the password dialog.
+        var closeDialogs = function () {
+          $.each(BootstrapDialog.dialogs, function (id, d) {
+            if (d && d.options && d.options.cssClass !== 'btc-wallet-password') { try { d.close(); } catch (e) {} }
+          });
+        };
+        // Press Ok in one of the app's password dialogs. A dialog left from the
+        // step before is closed first, and stays in the page for a moment after
+        // that, so this waits for it to go, opens a new one, waits for its Ok
+        // button, fills it, presses, and waits until isDone() or a refusal.
+        var pressDialog = function (openDialog, fill, isDone, done) {
+          $.each(BootstrapDialog.dialogs, function (id, d) {
+            if (d && d.options && d.options.cssClass === 'btc-wallet-password') { try { d.close(); } catch (e) {} }
+          });
+          var waited = 0, opened = false, ready = setInterval(function () {
+            waited += 100;
+            if (!opened) {
+              if (($('.btc-wallet-password').length || isPasswordDialogOpen()) && waited < 10000) return;
+              opened = true;
+              openDialog();
+              return;
+            }
+            if ($('.btc-wallet-password .btn-success').length !== 1) {
+              if (waited < 20000) return;
+              rep('error no password dialog');
+            }
+            clearInterval(ready);
+            var before = pure, t0 = Date.now();
+            fill();
+            $('.btc-wallet-password .btn-success').last().click();
+            var poll = setInterval(function () {
+              var ok = isDone();
+              // A refusal leaves things as they were: that is over once the
+              // derivation has ended and the page has had time to show its error.
+              var refused = !FW.DERIVING_KEYS && Date.now() - t0 > 1500;
+              if (!ok && !refused && Date.now() - t0 < 60000) return;
+              clearInterval(poll);
+              var ms = Date.now() - t0;
+              if (!ok) rep('refused dialogs=' + $('.btc-wallet-password').length + ' message=' + $('.bootstrap-dialog-message').last().text().slice(0, 80));
+              closeDialogs();
+              setTimeout(function () { done(ok, pure - before, ms); }, 300);
+            }, 50);
+          }, 100);
+        };
+        var unlockByDialog = function (password, done) {
+          pressDialog(function () { dialogPassword(false); },
+            function () { $('[name="wallet_password"]').val(password); },
+            isWalletUnlocked, done);
+        };
+        var finishUnlock = function () {
+          CryptoJS.PBKDF2 = realPbkdf2;
+          // Phase 1 refused to import over a stored wallet, so the wallet here is the
+          // one this check imported. The app's address refresh, still running with the wallet open, would
+          // write the wallet back after a reset, so reload at once and look again
+          // from the fresh page. The reset waits for the last report to be
+          // delivered: a reload drops reports still on their way.
+          sessionStorage.setItem('fwTestPhase', '3');
+          window.__TAURI_INTERNALS__.invoke('test_report', { text: 'resetting' }).then(function () {
+            resetWallet();
+            window.location.reload();
+          });
+        };
+        rep('derive host=' + WalletCrypto.HOST_DERIVATION + ' default=' + WalletCrypto.PBKDF2_ITERATIONS + ' stored=' + readVault().crypto.iter);
+        unlockByDialog('not ' + P.walletPass, function (open, n) {
+          rep('wrong password open=' + open + ' pure=' + n);
+          unlockByDialog(P.walletPass, function (open, n, ms) {
+            if (!open) { rep('error the wallet did not unlock'); finishUnlock(); return; }
+            var seed = ss.getItem('wallet'), keys = JSON.stringify(FW.WALLET_KEYS);
+            var same = function () { return ss.getItem('wallet') === seed && JSON.stringify(FW.WALLET_KEYS) === keys; };
+            rep('unlock key=' + open + ' decrypt=' + (seed !== null));
+            rep('unlock pure=' + n);
+            rep('unlock ms=' + ms);
+            rep('imported addr0=' + getWalletAddress(0) + ' selected=' + ls.getItem('walletAddress'));
+            // Put the vault back at the round count a pure-JS build writes, lock,
+            // and unlock again: the vault must come back at the default.
+            var old = WalletCrypto.makeCrypto(P.walletPass, 310000);
+            FW.WALLET_ENCKEY = old.keyset;
+            writeVault(old.descriptor);
+            lockWallet();
+            rep('downgraded iter=' + readVault().crypto.iter + ' locked=' + !isWalletUnlocked());
+            unlockByDialog(P.walletPass, function (open, n, ms) {
+              rep('upgrade open=' + open + ' iter=' + readVault().crypto.iter + ' pure=' + n + ' same=' + same());
+              rep('upgrade ms=' + ms);
+              lockWallet();
+              unlockByDialog(P.walletPass, function (open, n) {
+                rep('reopen open=' + open + ' pure=' + n + ' same=' + same());
+                // Change the password through its dialog, then open with the new one.
+                var salt = readVault().crypto.salt;
+                pressDialog(function () { dialogPassword(true); }, function () {
+                  $('[name="wallet_current_password"]').val(P.walletPass);
+                  $('[name="wallet_password"]').val(P.newPass);
+                  $('[name="wallet_confirm_password"]').val(P.newPass);
+                }, function () { return readVault().crypto.salt !== salt; }, function (changed, n) {
+                  rep('change ok=' + changed + ' iter=' + readVault().crypto.iter + ' pure=' + n);
+                  lockWallet();
+                  unlockByDialog(P.newPass, function (open, n) {
+                    rep('new password open=' + open + ' pure=' + n + ' same=' + same());
+                    // Enable Auto-BTCpay, which checks the password and stashes the seed.
+                    pressDialog(function () { dialogEnableBtcpay(); },
+                      function () { $('[name="wallet_password"]').val(P.newPass); },
+                      function () { return ss.getItem('btcpayWallet') !== null; },
+                      function (stashed, n) {
+                        rep('btcpay stashed=' + (stashed && ss.getItem('btcpayWallet') === seed) + ' pure=' + n);
+                        ss.removeItem('btcpayWallet');
+                        ss.removeItem('btcpayKeys');
+                        finishUnlock();
+                      });
+                  });
+                });
+              });
+            });
+          });
         });
       }
     } catch (e) { rep('error ' + e); rep('done'); }
@@ -174,12 +281,12 @@ async function tauri(app, nwResult) {
   let saved = null;
   const probe = join(dir, 'unpicked.txt');
   const script = join(dir, 'test.js');
-  writeFileSync(script, tauriScript({ words: r.words, backup: r.backup, backupPass: BACKUP_PASS, walletPass: WALLET_PASS, probe }), { mode: 0o600 });
+  writeFileSync(script, tauriScript({ words: r.words, backup: r.backup, backupPass: BACKUP_PASS, walletPass: WALLET_PASS, newPass: 'throwaway wallet 3', probe }), { mode: 0o600 });
   const lines = [];
   const child = spawn(macosBinary(app), TAURI_ARGS, { env: { ...process.env, FW_TEST_SCRIPT: script, FW_TEST_PICK: savePath }, stdio: ['ignore', 'pipe', 'inherit'], detached: true });
   try {
     await new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error('timed out; got: ' + lines.join(' | '))), 90000);
+      const timer = setTimeout(() => reject(new Error('timed out; got: ' + lines.join(' | '))), 600000);
       let buf = '';
       child.stdout.on('data', (d) => {
         buf += d;
@@ -205,12 +312,24 @@ async function tauri(app, nwResult) {
     'scope write=rejected read=rejected readEtc=rejected',
     'saved mode=600 samePath=true',
     'backup same=true header=true open=true hadWallet=false',
+    'derive host=true default=600000 stored=600000',
+    'wrong password open=false pure=0',
     'unlock key=true decrypt=true',
+    'unlock pure=0',
+    'downgraded iter=310000 locked=true',
+    'upgrade open=true iter=600000 pure=0 same=true',
+    'reopen open=true pure=0 same=true',
+    'change ok=true iter=600000 pure=0',
+    'new password open=true pure=0 same=true',
+    'btcpay stashed=true pure=0',
     'removed hasWallet=false',
     `imported addr0=${r.addrs[0]} selected=${r.walletAddress}`,
   ];
   const missing = want.filter((w) => !lines.includes(w));
   if (!lines.some((l) => /^ui .* host=tauri isNW=false /.test(l))) missing.push('ui host=tauri isNW=false');
+  // Derived in JS, this unlock takes far longer than five seconds.
+  const unlockMs = Number((lines.find((l) => l.startsWith('unlock ms=')) || '').slice(10) || NaN);
+  if (!(unlockMs < 5000)) missing.push('unlock ms under 5000 (got ' + unlockMs + ')');
   if (missing.length) {
     console.log('FAIL, missing:\n  ' + missing.join('\n  '));
     process.exit(1);

@@ -933,6 +933,35 @@ function addWalletPrivkey(key){
     return address;
 }
 
+// Run fn once the shell has derived the keys its password code will ask for
+// (WalletCrypto.prepare), so that code, which is synchronous, does not derive
+// in JS. requests is a list of [password, wantFresh, descriptor]: descriptor
+// defaults to the stored vault's, and null means no existing key; wantFresh
+// asks for a new salt as well, for a key about to be made. Where the page
+// derives by itself fn runs at once. While a derivation is under way a second
+// call is dropped, so a second press of a dialog's button does nothing.
+function withWalletKeys( requests, fn ){
+    if(!WalletCrypto.HOST_DERIVATION){
+        fn();
+        return;
+    }
+    if(FW.DERIVING_KEYS)
+        return;
+    FW.DERIVING_KEYS = true;
+    var v = readVault(),
+        stored = (v && v.crypto) ? v.crypto : null;
+    Promise.all(requests.map(function(r){
+        return WalletCrypto.prepare(r[0], (r[2]===undefined) ? stored : r[2], r[1]);
+    })).then(function(){
+        try {
+            fn();
+        } finally {
+            WalletCrypto.forget();
+            FW.DERIVING_KEYS = false;
+        }
+    });
+}
+
 // Validate a wallet password against the stored v2 KDF verifier. Returns the
 // derived encryption key on success (pass it to decryptWallet), or false. The
 // verifier is the only judge of an existing password: no length or character
@@ -4617,7 +4646,8 @@ function dialogNewWalletPassword( callback ){
                     dialogMessage(null, err, true);
                 } else {
                     dialog.close();
-                    if(typeof callback=='function') callback(pass);
+                    if(typeof callback=='function')
+                        withWalletKeys([[pass, true, null]], function(){ callback(pass); });
                 }
             }
         }]
@@ -4661,6 +4691,7 @@ function dialogMigrate( callback ){
             action: function(dialog){
                 var pass = $('[name="wallet_password"]').val(),
                     err  = false, ok = false;
+                withWalletKeys([[pass, true, null]], function(){
                 if(wasEncrypted){
                     // Existing password: verified inside migrateWalletToV2.
                     ok = migrateWalletToV2(pass, null);
@@ -4697,6 +4728,7 @@ function dialogMigrate( callback ){
                     }
                     if(typeof callback=='function') callback();
                 }
+                });
             }
         }]
     });
@@ -4749,6 +4781,10 @@ function dialogPassword( enable, callback, onCancel ){
             action: function(dialog){
                 var pass = $('[name="wallet_password"]').val(),
                     err  = false;
+                // Unlocking may also re-key the vault (an upgrade, or a rebuild
+                // from the legacy copy), so a new salt is prepared with it.
+                var requests = enable ? [[$('[name="wallet_current_password"]').val(), false], [pass, true, null]] : [[pass, true]];
+                withWalletKeys(requests, function(){
                 if(enable){
                     // Change: the current password must verify (an open session
                     // alone is not proof of it), the new one must meet the
@@ -4810,6 +4846,7 @@ function dialogPassword( enable, callback, onCancel ){
                     // The callback runs only once the password action succeeded.
                     callback();
                 }
+                });
             }
         }]
     });    
@@ -5399,6 +5436,7 @@ function dialogEnableBtcpay(){
             action: function(dialog){
                 var pass = $('[name="wallet_password"]').val(),
                     err  = false;
+                withWalletKeys([[pass, false]], function(){
                 // An existing password: the stored KDF verifier is the only check.
                 var key = isValidWalletPassword(pass);
                 if(!key){
@@ -5417,6 +5455,7 @@ function dialogEnableBtcpay(){
                 }
                 if(err)
                     dialogMessage(null, err, true);
+                });
             }
         }]
     });  

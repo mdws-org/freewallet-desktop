@@ -25,8 +25,11 @@
  * Iterations are stored per wallet (walletCrypto.iter) so the work factor can be
  * raised on a later re-encryption without locking out existing wallets. Where
  * Node's crypto module is present (NW.js) the derivation is native and the
- * default is OWASP's 600k for SHA-256; without it the derivation is pure JS and
- * the default stays at 310k. See PBKDF2_ITERATIONS.
+ * default is OWASP's 600k for SHA-256. Under the Tauri shell the shell derives
+ * (src-tauri/src/kdf.rs) and the default is the same; that call is
+ * asynchronous, so the page asks for it ahead of the synchronous password code
+ * (see prepare). With neither, the derivation is pure JS and the default stays
+ * at 310k. See PBKDF2_ITERATIONS.
  */
 (function (root, factory) {
   var C = (typeof require === 'function') ? require('crypto-js') : root.CryptoJS;
@@ -55,6 +58,17 @@
     nodeCrypto = null;
   }
 
+  // The Tauri shell's command bridge, when the page runs under it.
+  var hostInvoke = null;
+  try {
+    var internals = (typeof self !== 'undefined' && self) ? self.__TAURI_INTERNALS__ : null;
+    if (!nodeCrypto && internals && typeof internals.invoke === 'function') {
+      hostInvoke = function (cmd, args) { return internals.invoke(cmd, args); };
+    }
+  } catch (e) {
+    hostInvoke = null;
+  }
+
   // A string with a lone surrogate has no UTF-8 form: crypto-js throws on it and
   // Buffer would silently substitute U+FFFD. Such a password takes the crypto-js
   // path, so both builds refuse it the same way.
@@ -64,12 +78,13 @@
 
   // Measured PBKDF2-SHA256 cost for the 768 bits derived here (Apple Silicon,
   // Node): crypto-js ~1.6s at 310k and ~3.2s at 600k; native ~0.05s at 310k and
-  // ~0.1s at 600k. With the native derivation the default is 600k. Without it,
-  // 310k keeps a cold unlock near a second on fast machines and a few seconds
-  // on slow ones. Stored per wallet, so a wallet can be raised later.
+  // ~0.1s at 600k. With a native derivation (Node's, or the Tauri shell's) the
+  // default is 600k. Without one, 310k keeps a cold unlock near a second on
+  // fast machines and a few seconds on slow ones. Stored per wallet, so a
+  // wallet can be raised later.
   var NATIVE_ITERATIONS = 600000;
   var PURE_JS_ITERATIONS = 310000;
-  var PBKDF2_ITERATIONS = nodeCrypto ? NATIVE_ITERATIONS : PURE_JS_ITERATIONS;
+  var PBKDF2_ITERATIONS = (nodeCrypto || hostInvoke) ? NATIVE_ITERATIONS : PURE_JS_ITERATIONS;
   var SALT_BYTES = 16;
   var IV_BYTES = 16;
   var KDF_BITS = 768; // 256-bit AES key || 256-bit MAC key || 256-bit verifier source
@@ -98,12 +113,71 @@
     return CryptoJS.lib.WordArray.random(bytes).toString(CryptoJS.enc.Hex);
   }
 
+  // Derivations the shell has already made for the password code that is about
+  // to run: {password, salt, iter, hex, fresh}. fresh marks a salt chosen here
+  // for a key that does not exist yet; makeCrypto takes it once.
+  var prepared = [];
+
+  function findPrepared(password, saltHex, iterations) {
+    for (var i = 0; i < prepared.length; i++) {
+      var p = prepared[i];
+      if (p.password === password && p.salt === saltHex && p.iter === iterations) return p;
+    }
+    return null;
+  }
+
+  // Ask the shell for one derivation and keep the answer. Resolves either way:
+  // a failed or malformed answer keeps nothing, and deriveKeys then derives in
+  // JS.
+  function hostDerive(password, saltHex, iterations, fresh) {
+    return new Promise(function (resolve) {
+      var done = function (dk) {
+        if (typeof dk === 'string' && /^[0-9a-f]{192}$/.test(dk)) {
+          prepared.push({ password: password, salt: saltHex, iter: iterations, hex: dk, fresh: fresh });
+        }
+        resolve();
+      };
+      try {
+        hostInvoke('derive_wallet_key', { password: password, saltHex: saltHex, iterations: iterations })
+          .then(done, function () { resolve(); });
+      } catch (e) {
+        resolve();
+      }
+    });
+  }
+
+  // Under the Tauri shell, derive ahead of the synchronous password code: for
+  // an existing descriptor, so verifyPassword(password, descriptor) is
+  // immediate, and for a new salt when a new key is coming (wantFresh, or the
+  // descriptor is due an upgrade), so makeCrypto(password) is. Returns a
+  // promise that always resolves. Elsewhere it resolves at once, having done
+  // nothing. Call forget() when the password code has run.
+  function prepare(password, descriptor, wantFresh) {
+    var jobs = [];
+    if (hostInvoke && typeof password === 'string' && hasUtf8Form(password)) {
+      var existing = validParams(descriptor);
+      if (existing) {
+        jobs.push(hostDerive(password, descriptor.salt.toLowerCase(), descriptor.iter, false));
+      }
+      if (wantFresh || (existing && descriptor.iter < PBKDF2_ITERATIONS)) {
+        jobs.push(hostDerive(password, randomHex(SALT_BYTES), PBKDF2_ITERATIONS, true));
+      }
+    }
+    return Promise.all(jobs).then(function () {});
+  }
+
+  function forget() {
+    prepared = [];
+  }
+
   // Derive the AES key, the MAC key, and the verifier from a password and stored
   // KDF params. Returns a keyset {enc, mac} plus the hex verifier. The password
-  // never leaves here.
+  // leaves the page only for the shell's derivation (prepare).
   function deriveKeys(password, saltHex, iterations) {
-    var dk;
-    if (nodeCrypto && typeof password === 'string' && hasUtf8Form(password)) {
+    var dk, ready = findPrepared(password, String(saltHex).toLowerCase(), iterations);
+    if (ready) {
+      dk = CryptoJS.enc.Hex.parse(ready.hex);
+    } else if (nodeCrypto && typeof password === 'string' && hasUtf8Form(password)) {
       // crypto-js reads a string password as UTF-8, so the same bytes go in.
       var buf = nodeCrypto.pbkdf2Sync(NodeBuffer.from(password, 'utf8'), NodeBuffer.from(saltHex, 'hex'),
                                       iterations, KDF_BITS / 8, 'sha256');
@@ -127,7 +201,15 @@
   // store (walletCrypto) and the live keyset {enc, mac} to use this session.
   function makeCrypto(password, iterations) {
     var iter = iterations || PBKDF2_ITERATIONS;
-    var saltHex = randomHex(SALT_BYTES);
+    var saltHex = null;
+    for (var i = 0; i < prepared.length && !saltHex; i++) {
+      var p = prepared[i];
+      if (p.fresh && p.password === password && p.iter === iter) {
+        p.fresh = false;
+        saltHex = p.salt;
+      }
+    }
+    if (!saltHex) saltHex = randomHex(SALT_BYTES);
     var d = deriveKeys(password, saltHex, iter);
     return {
       descriptor: { v: 2, kdf: 'pbkdf2-sha256', iter: iter, salt: saltHex, verifier: d.verifier },
@@ -155,7 +237,7 @@
   // valid and its round count is below it. Never true where the derivation is
   // pure JS, so a slow build never raises its own unlock time.
   function needsUpgrade(descriptor) {
-    return !!nodeCrypto && validParams(descriptor) && descriptor.iter < PBKDF2_ITERATIONS;
+    return !!(nodeCrypto || hostInvoke) && validParams(descriptor) && descriptor.iter < PBKDF2_ITERATIONS;
   }
 
   // HMAC-SHA256 over the IV and ciphertext, hex. This authenticates exactly the
@@ -231,6 +313,9 @@
 
   return {
     PBKDF2_ITERATIONS: PBKDF2_ITERATIONS,
+    HOST_DERIVATION: !!hostInvoke,
+    prepare: prepare,
+    forget: forget,
     deriveKeys: deriveKeys,
     makeCrypto: makeCrypto,
     verifyPassword: verifyPassword,

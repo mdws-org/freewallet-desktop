@@ -34,6 +34,13 @@ test('withPolicy inserts after <meta charset> and replaces an existing tag', () 
     assert.equal(currentPolicy(twice), "default-src 'none'");
 });
 
+test('the policy lets the page request its own html pages', () => {
+    // The app loads html/*.html into the page with XHR. Under the Tauri shell this
+    // meta policy is enforced together with the shell's, and both must allow it.
+    const connect = buildPolicy(ROOT).split('; ').find(d => d.startsWith('connect-src '));
+    assert.ok(connect.split(' ').includes("'self'"), connect);
+});
+
 test('the policy never allows inline or eval script sources', () => {
     const policy = buildPolicy(ROOT);
     const scriptSrc = policy.split('; ').find(d => d.startsWith('script-src '));

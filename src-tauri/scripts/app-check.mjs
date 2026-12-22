@@ -23,6 +23,17 @@
  *       through the page's artwork code and checks, from webview snapshots,
  *       that the sandboxed viewer frame drew the first, left the second blank
  *       and that the third was never framed. Needs network access.
+ *
+ *   node app-check.mjs servers <FreeWallet.app (Tauri, built with --features test-hooks)>
+ *       Stores custom plain-http server settings, reloads, and checks that the
+ *       app uses its built-in https servers anyway, that the Settings page shows
+ *       the built-in notice in place of the server fields, that saving server
+ *       settings writes nothing, and that a BTC balance lookup makes no
+ *       plain-http request, that none of the app's own pages is refused and
+ *       that no script error is raised
+ *       (counted from the page's policy violations, with a deliberate plain-http
+ *       request afterwards to show the count works).
+ *       Needs network access.
  */
 import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, readFileSync, writeFileSync, mkdtempSync, realpathSync, rmSync, statSync } from 'node:fs';
@@ -94,7 +105,8 @@ async function nwjs(app, profile, out) {
 }
 
 // Runs in the Tauri page after each load (FW_TEST_SCRIPT). Phase 1 checks and
-// imports, then reloads the way the import dialog does; phase 2 unlocks.
+// imports, then reloads the way the import dialog does; phase 2 unlocks, removes
+// the wallet and reloads; phase 3 checks that the wallet is gone.
 function tauriScript(params) {
   return `(function (P) {
   function rep(t) { window.__TAURI_INTERNALS__.invoke('test_report', { text: String(t) }); }
@@ -102,7 +114,7 @@ function tauriScript(params) {
   ${HEARTBEAT}
   setTimeout(function () {
     try {
-      if (sessionStorage.getItem('fwTestPhase') !== '2') {
+      if (!sessionStorage.getItem('fwTestPhase')) {
         rep('ui title=' + document.title + ' isNwjs=' + is_nwjs() + ' host=' + (BackupFileIO.host() ? 'tauri' : 'none') + ' isNW=' + BackupFileIO.isNW() + ' version=' + nw.App.manifest.version);
         var bc = require('bitcore-lib'), net = bc.Networks.livenet;
         var root = bc.HDPrivateKey.fromSeed(Mnemonic.fromWords(P.words.split(' ')).toHex(), net);
@@ -127,8 +139,12 @@ function tauriScript(params) {
             });
           });
         });
-      } else {
+      } else if (sessionStorage.getItem('fwTestPhase') === '3') {
+        // A fresh load: nothing started before the reset is still running.
         sessionStorage.removeItem('fwTestPhase');
+        rep('removed hasWallet=' + WalletBackup.hasWallet(ls));
+        rep('done');
+      } else {
         // The password check blocks the page for seconds. On a host with a locked
         // screen the reports after it arrive only if one is sent just before it.
         rep('unlocking');
@@ -136,9 +152,15 @@ function tauriScript(params) {
         rep('unlock key=' + !!key + ' decrypt=' + (key ? decryptWallet(key) : false));
         rep('imported addr0=' + getWalletAddress(0) + ' selected=' + ls.getItem('walletAddress'));
         // Only a wallet the test password opens is the one this check imported.
-        if (key) resetWallet();
-        rep('removed hasWallet=' + WalletBackup.hasWallet(ls));
-        rep('done');
+        // The app's address refresh, still running with the wallet open, would
+        // write the wallet back after a reset, so reload at once and look again
+        // from the fresh page.
+        // The reset waits for the last report to be delivered: a reload drops reports still on their way.
+        sessionStorage.setItem('fwTestPhase', '3');
+        window.__TAURI_INTERNALS__.invoke('test_report', { text: 'resetting' }).then(function () {
+          if (key) resetWallet();
+          window.location.reload();
+        });
       }
     } catch (e) { rep('error ' + e); rep('done'); }
   }, 4000);
@@ -214,6 +236,8 @@ function artScript(params) {
   function cip(url) { return { images: [{ type: 'large', data: url, name: 'fixture' }], audio: [], video: [], description: '' }; }
   setTimeout(function () {
     try {
+      // The fixture reuses the balances page's ids, so that page must not be in the document.
+      $('#main-content-panel').empty();
       var box = $('<div id="fwtest-art" style="position:fixed;left:0;top:0;width:360px;background:#fff;z-index:2147483647"></div>').appendTo('body');
       FW.NFT_DATA = false;
       function run(name, url, next) {
@@ -342,8 +366,131 @@ async function art(app) {
   console.log('PASS: remote artwork drawn in the sandboxed viewer frame, missing image blank, http not framed');
 }
 
+// Servers check. Phase 1 stores custom plain-http server settings and reloads;
+// phase 2 reads what the app uses.
+const CUSTOM_SERVERS = {
+  mainnet: { host: 'node.example.org', port: 4000, user: 'u', pass: 'p', ssl: false, api_host: 'explorer.example.org', api_ssl: false },
+  testnet: { host: '127.0.0.1', port: 14000, user: 'u', pass: 'p', ssl: false, api_host: '127.0.0.1', api_ssl: false },
+};
+
+function serversScript(params) {
+  return `(function (P) {
+  function rep(t) { window.__TAURI_INTERNALS__.invoke('test_report', { text: String(t) }); }
+  var refused = [], own = [], errors = [];
+  window.addEventListener('error', function (e) { errors.push(e.message); });
+  document.addEventListener('securitypolicyviolation', function (e) {
+    if (e.blockedURI.indexOf(location.origin + '/') === 0) own.push(e.blockedURI);
+    if (e.blockedURI.indexOf('http:') === 0 && e.blockedURI.indexOf('http://ipc.localhost') !== 0) refused.push(e.blockedURI);
+  });
+  rep('load phase=' + sessionStorage.getItem('fwTestPhase'));
+  ${HEARTBEAT}
+  setTimeout(function () {
+    try {
+      if (!sessionStorage.getItem('fwTestPhase')) {
+        if (ls.getItem('serverInfo')) { rep('error the app storage already holds server settings; not replacing them'); rep('done'); return; }
+        ls.setItem('serverInfo', P.custom);
+        sessionStorage.setItem('fwTestPhase', '2');
+        rep('reloading');
+        setTimeout(function () { window.location.reload(); }, 500);
+        return;
+      }
+      sessionStorage.removeItem('fwTestPhase');
+      var m = FW.WALLET_SERVER_INFO.mainnet, t = FW.WALLET_SERVER_INFO.testnet;
+      rep('servers builtIn=' + builtInServersOnly() + ' cp=' + (m.ssl ? 'https' : 'http') + '://' + m.host + ':' + m.port
+        + ' api=' + getExplorerAPI('mainnet') + ' testnetApi=' + getExplorerAPI('testnet') + ' testnetSsl=' + t.ssl
+        + ' stored=' + (ls.getItem('serverInfo') === P.custom));
+      rep('save wrote=' + saveServerInfo(ls, { mainnet: {}, testnet: {} }) + ' stored=' + (ls.getItem('serverInfo') === P.custom));
+      // The page's own script runs from a ready callback, after loadPage's callback.
+      loadPage('settings', function () { setTimeout(function () {
+        var shown = $('#servers fieldset').filter(function () { return this.style.display !== 'none'; }).length;
+        var notice = $('#servers-built-in');
+        rep('settings fieldsets=' + $('#servers fieldset').length + ' shown=' + shown + ' notice=' + (notice.length === 1 && notice.css('display') !== 'none'));
+        // Press Save with a changed host, the way the page's own form does.
+        $('#mainnet-cp-host').val('changed.example.org');
+        $('#settings-form').submit();
+        rep('submit host=' + FW.WALLET_SERVER_INFO.mainnet.host + ' stored=' + (ls.getItem('serverInfo') === P.custom));
+        var finished = false, sources = ['blockcypher', 'blockstream', 'chain.so'], answered = [];
+        function finish(bal) {
+          if (finished) return;
+          finished = true;
+          rep('balance type=' + typeof bal + ' sources=' + answered.join(','));
+          rep('refused http=' + refused.length + (refused.length ? ' ' + refused.join(',') : ''));
+          rep('refused own=' + own.length + (own.length ? ' ' + own.join(',') : ''));
+          rep('page errors=' + errors.length + (errors.length ? ' ' + errors.join(' | ') : ''));
+          var before = refused.length;
+          $.get('http://example.org/fw-servers-check').always(function () {
+            setTimeout(function () {
+              rep('control counted=' + (refused.length === before + 1));
+              // Phase 1 refused to start over stored settings, so whatever is stored now is this check's.
+              ls.removeItem('serverInfo');
+              rep('cleaned stored=' + (ls.getItem('serverInfo') !== null));
+              rep('done');
+            }, 500);
+          });
+        }
+        // Ask every source in turn, so each one's request is made, then the app's own chain.
+        (function next(i) {
+          if (i === sources.length) { updateBTCBalance(P.address, finish); return; }
+          getBTCBalance(P.address, sources[i], function () { answered.push(sources[i]); next(i + 1); });
+        })(0);
+        setTimeout(function () { finish('timeout'); }, 60000);
+      }, 1000); });
+    } catch (e) { rep('error ' + e); rep('done'); }
+  }, 4000);
+})(${JSON.stringify(params)});`;
+}
+
+async function servers(app) {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'fw-servers-check-')));
+  const script = join(dir, 'test.js');
+  // The address is the well-known burn address: a balance lookup for it names no wallet.
+  writeFileSync(script, serversScript({ custom: JSON.stringify(CUSTOM_SERVERS), address: '1BitcoinEaterAddressDontSendf59kuE' }), { mode: 0o600 });
+  const lines = [];
+  const child = spawn(macosBinary(app), TAURI_ARGS, { env: { ...process.env, FW_TEST_SCRIPT: script }, stdio: ['ignore', 'pipe', 'inherit'], detached: true });
+  try {
+    await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('timed out; got: ' + lines.join(' | '))), 150000);
+      let buf = '';
+      child.stdout.on('data', (d) => {
+        buf += d;
+        let i;
+        while ((i = buf.indexOf('\n')) >= 0) {
+          const line = buf.slice(0, i);
+          buf = buf.slice(i + 1);
+          if (!line.startsWith('FWTEST ') || line === 'FWTEST hb') continue;
+          lines.push(line.slice(7));
+          console.log(line);
+          if (line === 'FWTEST done') { clearTimeout(timer); resolve(); }
+        }
+      });
+    });
+  } finally {
+    child.kill();
+    rmSync(dir, { recursive: true, force: true });
+  }
+  const want = [
+    'servers builtIn=true cp=https://cp20-api.tokenscan.io:4001 api=https://cp20.tokenscan.io testnetApi=https://cp20-testnet.tokenscan.io testnetSsl=true stored=true',
+    'save wrote=false stored=true',
+    'settings fieldsets=2 shown=0 notice=true',
+    'submit host=cp20-api.tokenscan.io stored=true',
+    'balance type=number sources=blockcypher,blockstream,chain.so',
+    'refused http=0',
+    'refused own=0',
+    'page errors=0',
+    'control counted=true',
+    'cleaned stored=false',
+  ];
+  const missing = want.filter((w) => !lines.includes(w));
+  if (missing.length) {
+    console.log('FAIL, missing:\n  ' + missing.join('\n  '));
+    process.exit(1);
+  }
+  console.log('PASS: built-in https servers used despite stored custom settings, Settings shows the notice, no plain-http request');
+}
+
 const [cmd, ...args] = process.argv.slice(2);
 if (cmd === 'nwjs') await nwjs(...args);
 else if (cmd === 'tauri') await tauri(...args);
 else if (cmd === 'art') await art(...args);
-else { console.error('usage: app-check.mjs nwjs <app> <profile> <out.json> | tauri <app> <out.json> | art <app>'); process.exit(2); }
+else if (cmd === 'servers') await servers(...args);
+else { console.error('usage: app-check.mjs nwjs <app> <profile> <out.json> | tauri <app> <out.json> | art <app> | servers <app>'); process.exit(2); }

@@ -61,7 +61,7 @@ const API_ORIGINS = [
   'https://reputation.coindaddy.io',      // asset reputation
   'https://api.blockcypher.com',          // BTC balance/history/broadcast fallback
   'https://blockstream.info',             // BTC balance/history fallback
-  'https://chain.so',                     // BTC balance/history fallback
+  'https://sochain.com',                  // BTC balance/history fallback (chain.so's API host)
   'https://ipfs.io',                      // ipfs: asset descriptions
   'https://inscription-decoder.vercel.app', // ord: asset descriptions
 ];
@@ -82,7 +82,8 @@ export function shellPolicy(root = repoDir) {
     "font-src 'self' data:",
     `img-src 'self' data: ${IMG_ORIGINS.join(' ')}`,
     "media-src 'self' data: https:",
-    `connect-src ipc: http://ipc.localhost ${API_ORIGINS.join(' ')}`,
+    // 'self' is for the html/*.html pages the app loads into the page with XHR.
+    `connect-src 'self' ipc: http://ipc.localhost ${API_ORIGINS.join(' ')}`,
     // fwart: is the artwork viewer frame (src-tauri/src/art_viewer.rs).
     'frame-src https://www.youtube.com https://youtube.com https://w.soundcloud.com fwart:',
     "object-src 'none'",

@@ -252,6 +252,7 @@
                 -->
                 <!-- Server Settings -->
                 <div id="servers" class="tab-pane">
+                    <p id="servers-built-in" class="alert alert-info" style="display:none">This version of FreeWallet connects only to its built-in servers over HTTPS. Custom servers are not available.</p>
                     <fieldset>
                         <legend>
                             Mainnet
@@ -538,8 +539,8 @@ $(document).ready(function(){
                 };
             });
             // Save updated server information
-            FW.WALLET_SERVER_INFO = o;
-            ls.setItem('serverInfo',JSON.stringify(o));
+            if(saveServerInfo(ls, o))
+                FW.WALLET_SERVER_INFO = o;
             // Handle setting the explorer URL
             setExplorerAPI();
             // dialogMessage('<i class="fa fa-lg fa-fw fa-info-circle"></i> Information Saved', 'Your server information has been successfully saved.');
@@ -772,6 +773,12 @@ $(document).ready(function(){
     // Load the current donation amount preferences
     $('#donate-amount').val(numeral(FW.DONATE_AMOUNT * 0.00000001).format('0,0.00000000')).change();
 
+    // Where only the built-in servers can be used, show that in place of the server fields
+    if(builtInServersOnly()){
+        $('#servers fieldset').hide();
+        $('#servers-built-in').show();
+    }
+
     // Handle setting server settings back to the defaults
     $('#reset-server-settings').click(function(){
         // Delete server state from localStorage
@@ -789,7 +796,7 @@ $(document).ready(function(){
     el.selectpicker("val", FW.DONATE_ADDRESS);
 
     // Handle updating donation causes list 
-    if(FW.DONATE['mainnet'].length){
+    if(FW.DONATE['mainnet'] && FW.DONATE['mainnet'].length){
         var html = '',
             net  = (FW.WALLET_NETWORK==2) ? 'testnet' : 'mainnet';
         FW.DONATE['mainnet'].forEach(function(item){

@@ -116,7 +116,10 @@ function tauriScript(params) {
               if (e) { rep('error open ' + e.message); rep('done'); return; }
               var h = WalletBackup.readHeader(text);
               var res = WalletBackup.open(text, P.backupPass);
-              rep('backup same=' + (text === P.backup) + ' header=' + h.ok + ' open=' + res.ok + ' hadWallet=' + WalletBackup.hasWallet(ls));
+              var hadWallet = WalletBackup.hasWallet(ls);
+              rep('backup same=' + (text === P.backup) + ' header=' + h.ok + ' open=' + res.ok + ' hadWallet=' + hadWallet);
+              // The import replaces whatever wallet the app's storage holds, so it never runs over one.
+              if (hadWallet) { rep('error the app storage already holds a wallet; not importing over it'); rep('done'); return; }
               sessionStorage.setItem('fwTestPhase', '2');
               try { importBackupEntries(res.entries); } catch (e) { rep('error import ' + e); }
               rep('reloading');
@@ -126,9 +129,15 @@ function tauriScript(params) {
         });
       } else {
         sessionStorage.removeItem('fwTestPhase');
+        // The password check blocks the page for seconds. On a host with a locked
+        // screen the reports after it arrive only if one is sent just before it.
+        rep('unlocking');
         var key = isValidWalletPassword(P.walletPass);
         rep('unlock key=' + !!key + ' decrypt=' + (key ? decryptWallet(key) : false));
         rep('imported addr0=' + getWalletAddress(0) + ' selected=' + ls.getItem('walletAddress'));
+        // Only a wallet the test password opens is the one this check imported.
+        if (key) resetWallet();
+        rep('removed hasWallet=' + WalletBackup.hasWallet(ls));
         rep('done');
       }
     } catch (e) { rep('error ' + e); rep('done'); }
@@ -175,6 +184,7 @@ async function tauri(app, nwResult) {
     'saved mode=600 samePath=true',
     'backup same=true header=true open=true hadWallet=false',
     'unlock key=true decrypt=true',
+    'removed hasWallet=false',
     `imported addr0=${r.addrs[0]} selected=${r.walletAddress}`,
   ];
   const missing = want.filter((w) => !lines.includes(w));

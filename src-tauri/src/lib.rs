@@ -16,7 +16,7 @@ const HOST_SHIM: &str = include_str!("../shim/fw-host.js");
 
 /// Origins an iframe inside the wallet may load. Every other navigation, top
 /// level or framed, is cancelled; links leave through the opener plugin.
-const FRAME_ORIGINS: &[&str] = &["https://www.youtube.com", "https://w.soundcloud.com"];
+const FRAME_ORIGINS: &[&str] = &["https://www.youtube.com", "https://youtube.com", "https://w.soundcloud.com"];
 
 fn navigation_allowed(url: &Url) -> bool {
     match url.scheme() {
@@ -80,6 +80,7 @@ mod tests {
         assert!(allowed("tauri://localhost/index.html"));
         assert!(allowed("about:blank"));
         assert!(allowed("https://www.youtube.com/embed/x"));
+        assert!(allowed("https://youtube.com/embed/x"));
         assert!(allowed("https://w.soundcloud.com/player/?url=x"));
         assert!(allowed("fwart://localhost/view?src=https://example.com/a.png"));
         assert!(!allowed("fwart://evil/view"));
@@ -88,6 +89,7 @@ mod tests {
         assert!(!allowed("https://example.com/"));
         assert!(!allowed("http://www.youtube.com/embed/x"));
         assert!(!allowed("https://www.youtube.com.evil.com/"));
+        assert!(!allowed("https://youtube.com.evil.com/"));
         assert!(!allowed("file:///etc/passwd"));
         assert!(!allowed("javascript:alert(1)"));
         assert!(!allowed("about:config"));

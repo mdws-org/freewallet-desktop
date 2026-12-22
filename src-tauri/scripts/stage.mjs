@@ -84,7 +84,7 @@ export function shellPolicy(root = repoDir) {
     "media-src 'self' data: https:",
     `connect-src ipc: http://ipc.localhost ${API_ORIGINS.join(' ')}`,
     // fwart: is the artwork viewer frame (src-tauri/src/art_viewer.rs).
-    'frame-src https://www.youtube.com https://w.soundcloud.com fwart:',
+    'frame-src https://www.youtube.com https://youtube.com https://w.soundcloud.com fwart:',
     "object-src 'none'",
     "base-uri 'none'",
     "form-action 'none'",

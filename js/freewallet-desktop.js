@@ -1489,14 +1489,7 @@ function updateBTCBalance(address, callback){
                         if(typeof bal === 'number'){
                             callback(bal)
                         } else {
-                            // Failover #3 - Indexd
-                            getBTCBalance(address, 'indexd', function(bal){
-                                if(typeof bal === 'number'){
-                                    callback(bal)
-                                } else {
-                                    callback(0);
-                                }
-                            });
+                            callback(0);
                         }
                     });
                 }
@@ -1550,15 +1543,6 @@ function getBTCBalance(address, source, callback){
         $.getJSON('https://sochain.com/api/v3/balance/' + net + '/' + addr, function( o ){
             if(o.status=='success')
                 bal = (parseFloat(o.data.confirmed) + parseFloat(o.data.unconfirmed)) * 100000000;
-        }).always(function(){
-            callback(bal);
-        });
-    // CoinDaddy indexd
-    } else if(source=='indexd'){
-        var port = (FW.WALLET_NETWORK==2) ? 18432 : 8432;
-        $.get('http://public.coindaddy.io:' + port + '/a/' + addr + '/balance', function( balance ){
-            if(typeof balance === 'number')
-                bal = balance;
         }).always(function(){
             callback(bal);
         });
@@ -2726,7 +2710,7 @@ function getValidUrl( url ){
     var re1 = /^http:\/\//,
         re2 = /^https:\/\//;
     if(!(re1.test(url)||re2.test(url)))
-        url = 'http://' + url;
+        url = 'https://' + url;
     return url;
 }
 
@@ -7331,7 +7315,7 @@ function showAssetArtwork(o){
                 url = desc,
                 ext = arr[arr.length-1].toLowerCase();
             if(url.indexOf('http')==-1)
-                url = 'http://' + url;
+                url = 'https://' + url;
             // Handle images
             var images = ['gif','jpg','jpeg','gif','png'],
                 audios = ['m4a','mp3','wav'],

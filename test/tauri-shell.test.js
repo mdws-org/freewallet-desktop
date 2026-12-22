@@ -41,7 +41,7 @@ test('the Tauri shell policy allows no inline or eval script and no plain-http c
     assert.match(policy, /frame-ancestors 'none'/);
 });
 
-test('the Tauri shell policy frames only the two players and the artwork viewer', () => {
+test('the Tauri shell policy frames only the players and the artwork viewer', () => {
     assert.deepEqual(directive(shellPolicy(ROOT), 'frame-src'),
-        ['https://www.youtube.com', 'https://w.soundcloud.com', 'fwart:']);
+        ['https://www.youtube.com', 'https://youtube.com', 'https://w.soundcloud.com', 'fwart:']);
 });

@@ -16,7 +16,7 @@
 
     </div>
     <br>
-    <div class="alert alert-info">
+    <div class="alert alert-info" id="about-donations">
         FreeWallet includes an <i>optional</i> 'Automatic Donation System'<br> 
         You can edit your automatic donation preferences at Settings->Preferences<br>
         <i class="fa fa-heart"></i> All donations are appreciated and support hosting and additional development <i class="fa fa-heart"></i>
@@ -48,6 +48,11 @@ hr.spacer {
 
 <script>
 $(document).ready(function(){
+
+    // The shell build has no donation settings and does not point at upstream's donation address.
+    if(builtInServersOnly()){
+        $('#about-donations, #btn-donate').hide();
+    }
 
     // Define donation address
     var address = '1FWDonkMbC6hL64JiysuggHnUAw2CKWszs',

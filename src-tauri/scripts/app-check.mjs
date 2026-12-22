@@ -135,7 +135,8 @@ function tauriScript(params) {
         var key = isValidWalletPassword(P.walletPass);
         rep('unlock key=' + !!key + ' decrypt=' + (key ? decryptWallet(key) : false));
         rep('imported addr0=' + getWalletAddress(0) + ' selected=' + ls.getItem('walletAddress'));
-        resetWallet();
+        // Only a wallet the test password opens is the one this check imported.
+        if (key) resetWallet();
         rep('removed hasWallet=' + WalletBackup.hasWallet(ls));
         rep('done');
       }

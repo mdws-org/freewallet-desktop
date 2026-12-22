@@ -23,10 +23,10 @@
  * rather than relying on PKCS#7 padding or a JSON.parse failure to notice.
  *
  * Iterations are stored per wallet (walletCrypto.iter) so the work factor can be
- * raised on a later re-encryption without locking out existing wallets. The
- * default is a compromise: pure-JS PBKDF2 cannot reach OWASP's 600k for SHA-256
- * without an unlock time that runs to many seconds on ordinary hardware. See
- * PBKDF2_ITERATIONS.
+ * raised on a later re-encryption without locking out existing wallets. Where
+ * Node's crypto module is present (NW.js) the derivation is native and the
+ * default is OWASP's 600k for SHA-256; without it the derivation is pure JS and
+ * the default stays at 310k. See PBKDF2_ITERATIONS.
  */
 (function (root, factory) {
   var C = (typeof require === 'function') ? require('crypto-js') : root.CryptoJS;
@@ -39,13 +39,37 @@
 })(typeof self !== 'undefined' ? self : this, function (CryptoJS) {
   'use strict';
 
-  // Measured pure-JS crypto-js PBKDF2-SHA256 cost (Apple Silicon, Node): ~1.6s
-  // at 310k, ~3.2s at 600k, and 2-4x slower again inside NW.js on slower client
-  // hardware. 310k keeps a cold unlock near a second on fast machines and a few
-  // seconds on slow ones, while being ~5 orders of magnitude more expensive per
-  // guess than the single MD5 round it replaces. Stored per wallet so it can be
-  // raised later; a hardware-native WebCrypto path at 600k is future work.
-  var PBKDF2_ITERATIONS = 310000;
+  // Node's native PBKDF2, when this runs under Node or NW.js. It computes the
+  // same bytes as crypto-js about 35 times faster and, like it, synchronously.
+  var nodeCrypto = null, NodeBuffer = null;
+  try {
+    if (typeof process !== 'undefined' && process.versions && process.versions.node &&
+        typeof require === 'function') {
+      var nc = require('crypto'), nb = require('buffer').Buffer;
+      if (nc && typeof nc.pbkdf2Sync === 'function' && nb && typeof nb.from === 'function') {
+        nodeCrypto = nc;
+        NodeBuffer = nb;
+      }
+    }
+  } catch (e) {
+    nodeCrypto = null;
+  }
+
+  // A string with a lone surrogate has no UTF-8 form: crypto-js throws on it and
+  // Buffer would silently substitute U+FFFD. Such a password takes the crypto-js
+  // path, so both builds refuse it the same way.
+  function hasUtf8Form(s) {
+    try { encodeURIComponent(s); return true; } catch (e) { return false; }
+  }
+
+  // Measured PBKDF2-SHA256 cost for the 768 bits derived here (Apple Silicon,
+  // Node): crypto-js ~1.6s at 310k and ~3.2s at 600k; native ~0.05s at 310k and
+  // ~0.1s at 600k. With the native derivation the default is 600k. Without it,
+  // 310k keeps a cold unlock near a second on fast machines and a few seconds
+  // on slow ones. Stored per wallet, so a wallet can be raised later.
+  var NATIVE_ITERATIONS = 600000;
+  var PURE_JS_ITERATIONS = 310000;
+  var PBKDF2_ITERATIONS = nodeCrypto ? NATIVE_ITERATIONS : PURE_JS_ITERATIONS;
   var SALT_BYTES = 16;
   var IV_BYTES = 16;
   var KDF_BITS = 768; // 256-bit AES key || 256-bit MAC key || 256-bit verifier source
@@ -78,12 +102,19 @@
   // KDF params. Returns a keyset {enc, mac} plus the hex verifier. The password
   // never leaves here.
   function deriveKeys(password, saltHex, iterations) {
-    var salt = CryptoJS.enc.Hex.parse(saltHex);
-    var dk = CryptoJS.PBKDF2(password, salt, {
-      keySize: KDF_BITS / 32,
-      iterations: iterations,
-      hasher: CryptoJS.algo.SHA256
-    });
+    var dk;
+    if (nodeCrypto && typeof password === 'string' && hasUtf8Form(password)) {
+      // crypto-js reads a string password as UTF-8, so the same bytes go in.
+      var buf = nodeCrypto.pbkdf2Sync(NodeBuffer.from(password, 'utf8'), NodeBuffer.from(saltHex, 'hex'),
+                                      iterations, KDF_BITS / 8, 'sha256');
+      dk = CryptoJS.enc.Hex.parse(buf.toString('hex'));
+    } else {
+      dk = CryptoJS.PBKDF2(password, CryptoJS.enc.Hex.parse(saltHex), {
+        keySize: KDF_BITS / 32,
+        iterations: iterations,
+        hasher: CryptoJS.algo.SHA256
+      });
+    }
     var words = dk.words;
     var encKey = CryptoJS.lib.WordArray.create(words.slice(0, 8));       // bits[0:256]
     var macKey = CryptoJS.lib.WordArray.create(words.slice(8, 16));      // bits[256:512]
@@ -118,6 +149,13 @@
     if (!validParams(descriptor)) return null;
     var d = deriveKeys(password, descriptor.salt, descriptor.iter);
     return hexEqual(d.verifier, descriptor.verifier) ? { enc: d.enc, mac: d.mac } : null;
+  }
+
+  // Whether a stored descriptor should be re-keyed at the current default: it is
+  // valid and its round count is below it. Never true where the derivation is
+  // pure JS, so a slow build never raises its own unlock time.
+  function needsUpgrade(descriptor) {
+    return !!nodeCrypto && validParams(descriptor) && descriptor.iter < PBKDF2_ITERATIONS;
   }
 
   // HMAC-SHA256 over the IV and ciphertext, hex. This authenticates exactly the
@@ -196,6 +234,7 @@
     deriveKeys: deriveKeys,
     makeCrypto: makeCrypto,
     verifyPassword: verifyPassword,
+    needsUpgrade: needsUpgrade,
     encrypt: encrypt,
     decrypt: decrypt,
     isV2Blob: isV2Blob,

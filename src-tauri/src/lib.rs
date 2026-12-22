@@ -10,6 +10,7 @@ use tauri::{Url, WebviewUrl, WebviewWindowBuilder};
 
 mod art_viewer;
 mod kdf;
+mod vault;
 #[cfg(feature = "test-hooks")]
 mod test_hooks;
 

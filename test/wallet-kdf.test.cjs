@@ -191,3 +191,41 @@ test('a write that does not read back leaves the old vault and session key in pl
     assert.equal(vm.runInContext('decryptWallet(isValidWalletPassword(__pw))', env), true);
     assert.equal(env.ss.getItem('wallet'), seed);
 });
+
+test('a written record that parses but does not decrypt is rolled back', () => {
+    const pw = 'bad blob pw 1', seed = '00112233445566778899aabbccddeeff';
+    const env = unlockedWalletAt(310000, pw, seed, { a: 'b' });
+    const before = env.ls.getItem('walletVault');
+    const keyBefore = env.FW.WALLET_ENCKEY;
+    // Storage that flips one ciphertext character of the keys blob on the next vault write.
+    const realSet = env.ls.setItem;
+    let failNext = true;
+    env.ls.setItem = (k, v) => {
+        if (k === 'walletVault' && failNext) {
+            failNext = false;
+            const rec = JSON.parse(v), blob = JSON.parse(rec.keys);
+            blob.ct = (blob.ct[0] === 'A' ? 'B' : 'A') + blob.ct.slice(1);
+            rec.keys = JSON.stringify(blob);
+            return realSet(k, JSON.stringify(rec));
+        }
+        return realSet(k, v);
+    };
+    assert.equal(vm.runInContext('upgradeWalletKdf(__pw)', env), false);
+    assert.equal(env.ls.getItem('walletVault'), before);
+    assert.equal(env.FW.WALLET_ENCKEY, keyBefore);
+});
+
+test('without Node\'s crypto the default stays 310,000, nothing is upgraded, and the bytes are the same', () => {
+    const src = fs.readFileSync(path.join(__dirname, '..', 'js', 'wallet-crypto.js'), 'utf8');
+    const m = { exports: {} };
+    const noCrypto = (name) => { if (name === 'crypto') throw new Error('no crypto module'); return require(name); };
+    new Function('module', 'exports', 'require', src)(m, m.exports, noCrypto);
+    const Pure = m.exports;
+    assert.equal(Pure.PBKDF2_ITERATIONS, 310000);
+    const d = Pure.makeCrypto('pure js pw 1', 50000).descriptor;
+    assert.equal(Pure.needsUpgrade(d), false);
+    assert.equal(Pure.needsUpgrade(Object.assign({}, d, { iter: 310000 })), false);
+    // The pure-JS build and the native build open each other's descriptors.
+    assert.ok(WalletCrypto.verifyPassword('pure js pw 1', d));
+    assert.ok(Pure.verifyPassword('pure js pw 1', WalletCrypto.makeCrypto('pure js pw 1', 50000).descriptor));
+});

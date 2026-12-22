@@ -68,7 +68,7 @@ test('export carries exactly the allowlisted entries and no plaintext secret', (
     assert.equal(file.app, '2.1.3');
     assert.match(file.created, /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$/);
     assert.equal(file.kdf.iter, WalletCrypto.PBKDF2_ITERATIONS);
-    assert.equal(file.kdf.iter, 310000);
+    assert.equal(file.kdf.iter, 600000);
     assert.deepEqual(Object.keys(file).sort(), ['app', 'blob', 'created', 'format', 'kdf', 'v']);
     assert.ok(!backupText.includes(SEED_HEX), 'seed hex appears in the file');
     assert.ok(!backupText.includes(WALLET_PASSWORD), 'wallet password appears in the file');

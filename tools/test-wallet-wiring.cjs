@@ -43,7 +43,7 @@ function extract(src, name) {
 
 const appSrc = fs.readFileSync(path.join(__dirname, '..', 'js', 'freewallet-desktop.js'), 'utf8');
 const names = ['readVault', 'writeVault', 'decryptWallet', 'persistWallet', 'encryptWallet',
-               'changeWalletPassword', 'migrateWalletToV2', 'recoverVaultFromV1Backup',
+               'changeWalletPassword', 'upgradeWalletKdf', 'migrateWalletToV2', 'recoverVaultFromV1Backup',
                'rebuildVaultFromV1', 'discardV1Backup', 'getWallet',
                'isValidWalletPassword', 'validateNewWalletPassword', 'lockWallet',
                'initWallet', 'checkBtcpayAuth', 'disableBtcpayAutopay',
@@ -622,6 +622,37 @@ function inlineKey() { return '__key'; }
   assert.ok(env.calls.some(c => c[0] === 'dialogBTCpay'), 'manual prompt shown once the dialog is gone');
   assert.strictEqual(env.FW.DIALOG_DATA.tx0_hash, 'a', 'for the manual match');
   ok('processBtcpayQueue holds the manual prompt while a password dialog is registered, offers it after');
+})();
+
+// --- the unlock dialog raises a lower round count; a password change uses the default ---
+(function () {
+  const env = newEnv();
+  const seed = '0f1e2d3c4b5a69788796a5b4c3d2e1f0';
+  const pw = 'dialog upgrade pw 1';
+  const mk = WalletCrypto.makeCrypto(pw, 310000);
+  env.FW.WALLET_ENCKEY = mk.keyset;
+  env.ss.setItem('wallet', seed);
+  env.FW.WALLET_KEYS = { '1imp': 'impwif' };
+  vm.runInContext('writeVault(' + JSON.stringify(mk.descriptor) + ')', env);
+  env.FW.WALLET_ENCKEY = null; env.FW.WALLET_KEYS = {}; env.ss.removeItem('wallet');
+  assert.strictEqual(JSON.parse(env.ls.getItem('walletVault')).crypto.iter, 310000);
+
+  let r = pressDialog(env, 'dialogPassword(false)', 'Ok', { wallet_password: 'wrong pw 12345' });
+  assert.ok(!r.closed);
+  assert.strictEqual(JSON.parse(env.ls.getItem('walletVault')).crypto.iter, 310000, 'a wrong password upgrades nothing');
+  r = pressDialog(env, 'dialogPassword(false)', 'Ok', { wallet_password: pw });
+  assert.ok(r.closed, 'unlock succeeds');
+  assert.strictEqual(JSON.parse(env.ls.getItem('walletVault')).crypto.iter, WalletCrypto.PBKDF2_ITERATIONS, 'vault re-keyed at the default');
+  assert.strictEqual(WalletCrypto.PBKDF2_ITERATIONS, 600000);
+  env.FW.WALLET_ENCKEY = null; env.FW.WALLET_KEYS = {}; env.ss.removeItem('wallet');
+  assert.strictEqual(vm.runInContext('decryptWallet(isValidWalletPassword(' + JSON.stringify(pw) + '))', env), true);
+  assert.strictEqual(env.ss.getItem('wallet'), seed, 'same seed after the upgrade');
+  assert.deepStrictEqual(JSON.parse(JSON.stringify(env.FW.WALLET_KEYS)), { '1imp': 'impwif' }, 'same imported keys');
+  ok('dialogPassword(false): a 310,000-round vault is re-keyed at 600,000 on unlock');
+
+  assert.strictEqual(vm.runInContext('changeWalletPassword("a changed password 2")', env), true);
+  assert.strictEqual(JSON.parse(env.ls.getItem('walletVault')).crypto.iter, 600000);
+  ok('changeWalletPassword writes the default round count');
 })();
 
 console.log(`\n${n} checks passed`);

@@ -138,6 +138,7 @@ function dialogExportBackup(){
                     text = null;
                 if(err)
                     err = err.replace('Wallet password', 'Backup password');
+                withWalletKeys(err ? [] : [[pass, true, null]], function(){
                 if(!err){
                     try {
                         text = WalletBackup.create(WalletBackup.collect(ls), pass, { app: backupAppVersion() });
@@ -155,6 +156,7 @@ function dialogExportBackup(){
                         backupError('The backup file could not be saved: ' + e.message);
                     else
                         dialogMessage('<i class="fa fa-lg fa-fw fa-download"></i> Backup saved', $('<p></p>').text('Your wallet backup was saved to ' + where + '.'));
+                });
                 });
             }
         }]
@@ -213,7 +215,10 @@ function dialogImportBackupPassword(text, name, header){
             cssClass: 'btn-success',
             hotkey: 13,
             action: function(dialog){
-                var res = WalletBackup.open(text, $('[name="backup_password"]').val());
+                var pass = $('[name="backup_password"]').val(),
+                    head = WalletBackup.readHeader(text);
+                withWalletKeys([[pass, false, head.ok ? head.header.kdf : null]], function(){
+                var res = WalletBackup.open(text, pass);
                 if(!res.ok){
                     backupError(res.message);
                     return;
@@ -223,6 +228,7 @@ function dialogImportBackupPassword(text, name, header){
                     dialogConfirmReplaceWallet(res.entries);
                 else
                     importBackupEntries(res.entries);
+                });
             }
         }]
     });
@@ -283,12 +289,14 @@ function dialogConfirmReplaceWallet(entries){
                     $('#dialog-import-confirm').effect('shake', { times: 3, direction: 'up' }, 1000);
                     return;
                 }
+                withWalletKeys([[$('[name="current_wallet_password"]').val(), false]], function(){
                 if(!isValidWalletPassword($('[name="current_wallet_password"]').val())){
                     backupError('The current wallet password is not correct.');
                     return;
                 }
                 dialog.close();
                 importBackupEntries(entries);
+                });
             }
         }]
     });

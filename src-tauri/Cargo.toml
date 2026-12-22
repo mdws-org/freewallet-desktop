@@ -27,6 +27,8 @@ tauri-plugin-clipboard-manager = "=2.5.0"
 tauri-plugin-dialog = "=2.8.3"
 tauri-plugin-fs = "=2.7.1"
 serde_json = "1"
+pbkdf2 = { version = "=0.12.2", default-features = false, features = ["hmac"] }
+sha2 = "=0.10.9"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2 = { version = "0.6.5", optional = true }
@@ -34,6 +36,25 @@ block2 = { version = "0.6.2", optional = true }
 objc2-app-kit = { version = "0.3.2", optional = true, default-features = false, features = ["std", "NSImage"] }
 objc2-foundation = { version = "0.3.2", optional = true, default-features = false, features = ["std", "NSData", "NSError"] }
 objc2-web-kit = { version = "0.3.2", optional = true, default-features = false, features = ["std", "block2", "objc2-app-kit", "WKWebView", "WKSnapshotConfiguration"] }
+
+# On Apple silicon the hash runs on the CPU's SHA-256 instructions, which sha2
+# 0.10 uses on aarch64 only with this feature (x86 detects them by itself).
+[target.'cfg(all(target_arch = "aarch64", target_os = "macos"))'.dependencies]
+sha2 = { version = "=0.10.9", features = ["asm"] }
+
+# The key derivation is hundreds of thousands of hash rounds. Unoptimized it
+# takes several seconds, so debug and test builds optimize it too: the hash
+# crates, and this crate, where the generic PBKDF2 loop is compiled.
+[profile.dev.package.freewallet]
+opt-level = 3
+[profile.dev.package.pbkdf2]
+opt-level = 3
+[profile.dev.package.hmac]
+opt-level = 3
+[profile.dev.package.sha2]
+opt-level = 3
+[profile.dev.package.digest]
+opt-level = 3
 
 [profile.release]
 codegen-units = 1

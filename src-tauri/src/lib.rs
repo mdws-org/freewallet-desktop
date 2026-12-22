@@ -9,6 +9,7 @@
 use tauri::{Url, WebviewUrl, WebviewWindowBuilder};
 
 mod art_viewer;
+mod kdf;
 #[cfg(feature = "test-hooks")]
 mod test_hooks;
 
@@ -38,11 +39,13 @@ pub fn run() {
         .plugin(tauri_plugin_fs::init())
         .register_uri_scheme_protocol(art_viewer::SCHEME, |_ctx, request| art_viewer::handle(&request));
     #[cfg(not(feature = "test-hooks"))]
-    let builder = builder.plugin(tauri_plugin_dialog::init());
+    let builder = builder
+        .plugin(tauri_plugin_dialog::init())
+        .invoke_handler(tauri::generate_handler![kdf::derive_wallet_key]);
     #[cfg(feature = "test-hooks")]
     let builder = builder
         .plugin(test_hooks::dialog_stand_in())
-        .invoke_handler(tauri::generate_handler![test_hooks::test_report, test_hooks::test_snapshot]);
+        .invoke_handler(tauri::generate_handler![kdf::derive_wallet_key, test_hooks::test_report, test_hooks::test_snapshot]);
     builder
         .setup(|app| {
             // nw.App.manifest.version is read synchronously by the page, so the

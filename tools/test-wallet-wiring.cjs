@@ -49,7 +49,7 @@ const names = ['readVault', 'writeVault', 'decryptWallet', 'persistWallet', 'enc
                'initWallet', 'checkBtcpayAuth', 'disableBtcpayAutopay',
                'dialogPassword', 'dialogMigrate', 'dialogEnableBtcpay',
                'isWalletUnlocked', 'dialogCheckLocked', 'processBtcpayQueue', 'cleanupBtcpay',
-               'isPasswordDialogOpen', 'dialogPassphrase'];
+               'isPasswordDialogOpen', 'dialogPassphrase', 'withWalletKeys'];
 const extracted = names.map(n => extract(appSrc, n)).join('\n\n');
 
 // Everything the extracted code reaches into that is not itself extracted is

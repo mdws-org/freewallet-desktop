@@ -599,21 +599,25 @@ function changeWalletPassword( newPassword ){
 // opens the vault. The new record is proven to open with that password and to
 // decrypt to the same wallet and keys before it replaces the old one, and it is
 // read back afterwards; on any failure the old record and session key stay.
-// Returns true only when the vault was re-keyed.
+// Returns true only when the vault was re-keyed, and never throws: the caller
+// has already unlocked the wallet.
 function upgradeWalletKdf( password ){
-    var v = readVault();
-    if(!v || !WalletCrypto.needsUpgrade(v.crypto)) return false;
     var oldKey = FW.WALLET_ENCKEY,
-        wallet = getWallet();
-    if(!oldKey || wallet===null || wallet===undefined) return false;
-    if(!WalletCrypto.verifyPassword(password, v.crypto)) return false;
-    var keys = JSON.stringify(FW.WALLET_KEYS),
-        mk   = WalletCrypto.makeCrypto(password);
-    if(!WalletCrypto.verifyPassword(password, mk.descriptor)) return false;
-    if(WalletCrypto.decrypt(WalletCrypto.encrypt(wallet, mk.keyset), mk.keyset)!==wallet) return false;
-    var oldRecord = ls.getItem('walletVault'),
+        oldRecord = null,
+        wrote = false,
         ok = false;
     try {
+        var v = readVault();
+        if(!v || !WalletCrypto.needsUpgrade(v.crypto)) return false;
+        var wallet = getWallet();
+        if(!oldKey || wallet===null || wallet===undefined) return false;
+        if(!WalletCrypto.verifyPassword(password, v.crypto)) return false;
+        var keys = JSON.stringify(FW.WALLET_KEYS),
+            mk   = WalletCrypto.makeCrypto(password);
+        if(!WalletCrypto.verifyPassword(password, mk.descriptor)) return false;
+        if(WalletCrypto.decrypt(WalletCrypto.encrypt(wallet, mk.keyset), mk.keyset)!==wallet) return false;
+        oldRecord = ls.getItem('walletVault');
+        wrote = true;
         FW.WALLET_ENCKEY = mk.keyset;
         writeVault(mk.descriptor);
         var w = readVault();
@@ -623,9 +627,9 @@ function upgradeWalletKdf( password ){
     } catch(e){
         ok = false;
     }
-    if(!ok){
+    if(wrote && !ok){
         FW.WALLET_ENCKEY = oldKey;
-        ls.setItem('walletVault', oldRecord);
+        try { ls.setItem('walletVault', oldRecord); } catch(e){}
     }
     return ok;
 }

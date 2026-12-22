@@ -41,15 +41,25 @@
 
   // Node's native PBKDF2, when this runs under Node or NW.js. It computes the
   // same bytes as crypto-js about 35 times faster and, like it, synchronously.
-  var nodeCrypto = null;
+  var nodeCrypto = null, NodeBuffer = null;
   try {
     if (typeof process !== 'undefined' && process.versions && process.versions.node &&
         typeof require === 'function') {
-      var nc = require('crypto');
-      if (nc && typeof nc.pbkdf2Sync === 'function') nodeCrypto = nc;
+      var nc = require('crypto'), nb = require('buffer').Buffer;
+      if (nc && typeof nc.pbkdf2Sync === 'function' && nb && typeof nb.from === 'function') {
+        nodeCrypto = nc;
+        NodeBuffer = nb;
+      }
     }
   } catch (e) {
     nodeCrypto = null;
+  }
+
+  // A string with a lone surrogate has no UTF-8 form: crypto-js throws on it and
+  // Buffer would silently substitute U+FFFD. Such a password takes the crypto-js
+  // path, so both builds refuse it the same way.
+  function hasUtf8Form(s) {
+    try { encodeURIComponent(s); return true; } catch (e) { return false; }
   }
 
   // Measured PBKDF2-SHA256 cost for the 768 bits derived here (Apple Silicon,
@@ -93,9 +103,9 @@
   // never leaves here.
   function deriveKeys(password, saltHex, iterations) {
     var dk;
-    if (nodeCrypto && typeof password === 'string') {
+    if (nodeCrypto && typeof password === 'string' && hasUtf8Form(password)) {
       // crypto-js reads a string password as UTF-8, so the same bytes go in.
-      var buf = nodeCrypto.pbkdf2Sync(Buffer.from(password, 'utf8'), Buffer.from(saltHex, 'hex'),
+      var buf = nodeCrypto.pbkdf2Sync(NodeBuffer.from(password, 'utf8'), NodeBuffer.from(saltHex, 'hex'),
                                       iterations, KDF_BITS / 8, 'sha256');
       dk = CryptoJS.enc.Hex.parse(buf.toString('hex'));
     } else {

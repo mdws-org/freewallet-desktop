@@ -229,3 +229,28 @@ test('without Node\'s crypto the default stays 310,000, nothing is upgraded, and
     assert.ok(WalletCrypto.verifyPassword('pure js pw 1', d));
     assert.ok(Pure.verifyPassword('pure js pw 1', WalletCrypto.makeCrypto('pure js pw 1', 50000).descriptor));
 });
+
+test('a password with a lone surrogate is refused the same way by both derivations', () => {
+    const salt = '00112233445566778899aabbccddeeff';
+    assert.throws(() => referenceKeys('bad \ud800 pw 1', salt, 50000));
+    assert.throws(() => WalletCrypto.deriveKeys('bad \ud800 pw 1', salt, 50000));
+});
+
+test('storage that throws on the write leaves the old vault, the old key, and no exception', () => {
+    const pw = 'quota pw 1', seed = '00112233445566778899aabbccddeeff';
+    const env = unlockedWalletAt(310000, pw, seed, { a: 'b' });
+    const before = env.ls.getItem('walletVault');
+    const keyBefore = env.FW.WALLET_ENCKEY;
+    const realSet = env.ls.setItem;
+    let failNext = true;
+    env.ls.setItem = (k, v) => {
+        if (k === 'walletVault' && failNext) { failNext = false; throw new Error('QuotaExceededError'); }
+        return realSet(k, v);
+    };
+    assert.equal(vm.runInContext('upgradeWalletKdf(__pw)', env), false);
+    assert.equal(env.ls.getItem('walletVault'), before);
+    assert.equal(env.FW.WALLET_ENCKEY, keyBefore);
+    // With no vault at all the function reports false and does not throw.
+    env.ls.removeItem('walletVault');
+    assert.equal(vm.runInContext('upgradeWalletKdf(__pw)', env), false);
+});

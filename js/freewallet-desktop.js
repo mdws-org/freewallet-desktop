@@ -6871,6 +6871,9 @@ function getOracleInfo(address){
 
 // Function to handle creating/updating the donation list
 function updateDonationList(){
+    // The shell's content policy does not allow freewallet.io.
+    if(builtInServersOnly())
+        return;
     $.getJSON('https://freewallet.io/json/donation-causes.json', function(o){
         if(o && o.mainnet)
             FW.DONATE = o;

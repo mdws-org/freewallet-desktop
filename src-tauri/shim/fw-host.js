@@ -1,5 +1,5 @@
 /*
- * FreeWallet host adapter: the NW.js API surface the web app uses, provided on
+ * Frogwallet host adapter: the NW.js API surface the web app uses, provided on
  * top of Tauri v2. Injected by the shell into the main frame before any page
  * script, so index.html, html/ and js/ stay as upstream ships them.
  *
@@ -104,12 +104,12 @@
   };
 
   var App = {
-    manifest: { name: 'FreeWallet', version: boot.version || '0.0.0' },
+    manifest: { name: 'Frogwallet', version: boot.version || '0.0.0' },
     argv: [],
     on: function () {}
   };
 
-  var JSON_FILTER = [{ name: 'FreeWallet backup', extensions: ['json'] }];
+  var JSON_FILTER = [{ name: 'Frogwallet backup', extensions: ['json'] }];
 
   var files = {
     // Resolves to the saved path, or null when the user cancels the dialog.

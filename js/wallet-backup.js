@@ -153,11 +153,11 @@
   // Parse and check the unauthenticated envelope. Needs no password, so a file
   // that is not a backup is refused before any key derivation.
   function readHeader(text) {
-    if (typeof text !== 'string' || text.length > MAX_FILE_BYTES) return fail('format', 'This file is not a FreeWallet backup');
+    if (typeof text !== 'string' || text.length > MAX_FILE_BYTES) return fail('format', 'This file is not a wallet backup');
     var o;
-    try { o = JSON.parse(text); } catch (e) { return fail('format', 'This file is not a FreeWallet backup'); }
-    if (!isPlainObject(o) || o.format !== FORMAT) return fail('format', 'This file is not a FreeWallet backup');
-    if (o.v !== VERSION) return fail('version', 'This backup was made by a newer or unknown version of FreeWallet (backup format ' + String(o.v) + ')');
+    try { o = JSON.parse(text); } catch (e) { return fail('format', 'This file is not a wallet backup'); }
+    if (!isPlainObject(o) || o.format !== FORMAT) return fail('format', 'This file is not a wallet backup');
+    if (o.v !== VERSION) return fail('version', 'This backup was made by a newer or unknown version of Frogwallet (backup format ' + String(o.v) + ')');
     var extra = Object.keys(o).filter(function (k) { return HEADER_FIELDS.indexOf(k) === -1; });
     if (extra.length) return fail('format', 'This backup file has fields this version does not accept: ' + extra.join(', '));
     if (typeof o.blob !== 'string' || !WalletCrypto.isV2Blob(o.blob)) return fail('format', 'This backup file has no encrypted contents');
@@ -223,9 +223,9 @@
     }
   }
 
-  // Suggested file name: freewallet-backup-YYYY-MM-DD.json (UTC date).
+  // Suggested file name: frogwallet-backup-YYYY-MM-DD.json (UTC date).
   function fileName(now) {
-    return 'freewallet-backup-' + (now || new Date()).toISOString().slice(0, 10) + '.json';
+    return 'frogwallet-backup-' + (now || new Date()).toISOString().slice(0, 10) + '.json';
   }
 
   return {

@@ -1215,7 +1215,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "freewallet"
+name = "frogwallet"
 version = "3.0.0-alpha.1"
 dependencies = [
  "aes",

@@ -1,4 +1,4 @@
-//! FreeWallet desktop shell.
+//! Frogwallet desktop shell.
 //!
 //! The wallet itself is the web app (index.html, html/, js/, css/, images/),
 //! staged into `web/` by `scripts/stage.mjs`. The page still calls the NW.js API
@@ -94,7 +94,7 @@ pub fn run() {
                 serde_json::to_string(&app.package_info().version.to_string())?
             );
             let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
-                .title("FreeWallet")
+                .title("Frogwallet")
                 .inner_size(1200.0, 768.0)
                 .min_inner_size(1024.0, 768.0)
                 .resizable(true)
@@ -106,7 +106,7 @@ pub fn run() {
             Ok(())
         })
         .run(tauri::generate_context!())
-        .expect("error while running FreeWallet");
+        .expect("error while running Frogwallet");
 }
 
 #[cfg(test)]

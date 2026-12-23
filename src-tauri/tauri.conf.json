@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "FreeWallet",
+  "productName": "Frogwallet",
   "version": "3.0.0-alpha.1",
-  "identifier": "me.mdws.freewallet",
+  "identifier": "me.mdws.frogwallet",
   "build": {
     "frontendDist": "web"
   },

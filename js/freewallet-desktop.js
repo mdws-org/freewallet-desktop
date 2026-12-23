@@ -260,7 +260,7 @@ function checkWalletUpgrade(version, message){
         if(isNewerVersion(current, version))
             dialogUpdateAvailable(current);
         else if(message)
-            dialogMessage('Current Release', 'You are running the latest version of FreeWallet', false, true);
+            dialogMessage('Current Release', 'You are running the latest version of Frogwallet', false, true);
     }).fail(function(){
         if(message)
             dialogMessage('Current Release', 'The release list could not be reached. Try again later, or open ' + FW.RELEASES_URL, true, true);
@@ -4585,9 +4585,9 @@ function cpTaprootEnvelope(network, source, o, callback){
                 } else {
                     // The signed reveal stays saved; retryTaprootReveals() keeps sending it
                     console.log('Taproot envelope reveal not accepted yet', reveal.txid, 'commit', commitTxid, error);
-                    var pendingMsg = 'Your transaction is still being confirmed by the network. FreeWallet will finish it automatically, so please do not send it again.';
+                    var pendingMsg = 'Your transaction is still being confirmed by the network. Frogwallet will finish it automatically, so please do not send it again.';
                     updateTransactionStatus('pending', pendingMsg);
-                    dialogMessage('FreeWallet', pendingMsg, false, true, function(){
+                    dialogMessage('Frogwallet', pendingMsg, false, true, function(){
                         updateTransactionStatus('clear');
                     });
                     if(cb)
@@ -4945,7 +4945,7 @@ function dialogComingSoon(){
 function dialogAbout(){
     BootstrapDialog.show({
         type: 'type-default',
-        title: '<i class="fa fa-lg fa-fw fa-info-circle"></i> About FreeWallet',
+        title: '<i class="fa fa-lg fa-fw fa-info-circle"></i> About Frogwallet',
         id: 'dialog-about',
         closeByBackdrop: false,
         message: $('<div></div>').load('html/about.html')
@@ -5505,7 +5505,7 @@ function dialogUpdateAvailable(version){
         title: '<i class="fa fa-lg fa-fw fa-upload"></i> New version available!',
         message: function(dialog){
             var msg = $('<div class="center"></div>');
-            msg.append('<p>A new version of FreeWallet (' + version + ') is now available for download!</p>');
+            msg.append('<p>A new version of Frogwallet (' + version + ') is now available for download!</p>');
             return msg;
         },
         buttons:[{
@@ -5929,7 +5929,7 @@ function dialogLogout(){
         title: '<i class="fa fa-lg fa-fw fa-power-off"></i> Logout?',
         message: function(dialog){
             var msg = $('<div class="center"></div>');
-            msg.append('<p>Are you sure you want to logout of Freewallet?</p>');
+            msg.append('<p>Are you sure you want to logout of Frogwallet?</p>');
             msg.append('<p>This action will remove all of your wallet information from this device.');
             msg.append('<p><div class="alert alert-danger fade in center bold">Please make sure your 12-word passphrase is written down before you logout!</p>');
             msg.append('<div class="checkbox" id="dialog-logout-confirm"><label><input type="checkbox" id="dialog-logout-confirm-checkbox"> I have <u>written down</u> or otherwise <u>securely stored</u> my passphrase before logging out.</label></div>');
@@ -6056,7 +6056,7 @@ function dialogWelcome(){
         cssClass: 'dialog-welcome',
         closable: false,
         closeByBackdrop: false,
-        title: '<i class="fa fa-lg fa-fw fa-info-circle"></i> Welcome to FreeWallet',
+        title: '<i class="fa fa-lg fa-fw fa-info-circle"></i> Welcome to Frogwallet',
         message: $('<div></div>').load('html/welcome.html'),
         buttons:[{
             label: 'Login to Existing Wallet',
@@ -6506,7 +6506,7 @@ function processURIData(data){
                     });
                 }
                 ls.setItem('walletAddresses', JSON.stringify(FW.WALLET_ADDRESSES));
-                dialogMessage('<i class="fa fa-lg fa-fw fa-info-circle"></i> Import Successful', 'The following addresses have been added to Freewallet: <br/>' + txt);
+                dialogMessage('<i class="fa fa-lg fa-fw fa-info-circle"></i> Import Successful', 'The following addresses have been added to Frogwallet: <br/>' + txt);
             }
         } else if(o.address){
             // Check if wallet is locked... if so, notify user that they have to unlock wallet

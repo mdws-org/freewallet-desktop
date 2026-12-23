@@ -65,7 +65,7 @@ var BackupFileIO = {
                 if(file) done(null, file.text, file.name);
             }, function(e){
                 if(e && e.code === 'TOO_LARGE')
-                    done(new Error('This file is too large to be a FreeWallet backup'));
+                    done(new Error('This file is too large to be a Frogwallet backup'));
                 else
                     done(new Error('The file could not be read'));
             });
@@ -75,7 +75,7 @@ var BackupFileIO = {
             var file = el.files && el.files[0];
             if(!file) return;
             if(file.size > WalletBackup.MAX_FILE_BYTES)
-                return done(new Error('This file is too large to be a FreeWallet backup'));
+                return done(new Error('This file is too large to be a Frogwallet backup'));
             var reader = new FileReader();
             reader.onload  = function(){ done(null, String(reader.result), file.name); };
             reader.onerror = function(){ done(new Error('The file could not be read')); };
@@ -312,7 +312,7 @@ function importBackupEntries(entries){
     ['wallet', 'walletPassword', 'btcpayWallet', 'btcpayKeys', 'skipWalletAuth'].forEach(function(k){ ss.removeItem(k); });
     FW.WALLET_ENCKEY = null;
     FW.WALLET_KEYS = {};
-    dialogMessage('<i class="fa fa-lg fa-fw fa-upload"></i> Backup imported', 'The wallet from the backup is now on this device. FreeWallet will reload; unlock it with its wallet password.', false, false, function(){
+    dialogMessage('<i class="fa fa-lg fa-fw fa-upload"></i> Backup imported', 'The wallet from the backup is now on this device. Frogwallet will reload; unlock it with its wallet password.', false, false, function(){
         // The shell drops the old wallet's keys before the page starts again.
         var reload = function(){ window.location.reload(); };
         if(WalletHost.active)

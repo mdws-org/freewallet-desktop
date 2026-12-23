@@ -1,14 +1,14 @@
 [package]
-name = "freewallet"
+name = "frogwallet"
 version = "3.0.0-alpha.1"
-description = "FreeWallet desktop shell (Tauri v2)"
+description = "Frogwallet desktop shell (Tauri v2)"
 license = "MIT"
 edition = "2021"
 rust-version = "1.80"
 publish = false
 
 [lib]
-name = "freewallet_lib"
+name = "frogwallet_lib"
 crate-type = ["staticlib", "rlib"]
 
 [features]
@@ -56,7 +56,7 @@ sha2 = { version = "=0.10.9", features = ["asm"] }
 # The key derivation is hundreds of thousands of hash rounds. Unoptimized it
 # takes several seconds, so debug and test builds optimize it too: the hash
 # crates, and this crate, where the generic PBKDF2 loop is compiled.
-[profile.dev.package.freewallet]
+[profile.dev.package.frogwallet]
 opt-level = 3
 [profile.dev.package.pbkdf2]
 opt-level = 3

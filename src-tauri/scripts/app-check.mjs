@@ -9,7 +9,7 @@
  *       creates a wallet from a fresh throwaway seed, derives m/0'/0/0..2,
  *       exports a backup of it, and writes all of that to out.json.
  *
- *   node app-check.mjs tauri <FreeWallet.app (Tauri, built with --features test-hooks)> <out.json>
+ *   node app-check.mjs tauri <Frogwallet.app (Tauri, built with --features test-hooks)> <out.json>
  *       Starts the Tauri build with FW_TEST_SCRIPT, which derives the same
  *       addresses with the page's libraries, checks that the fs plugin refuses
  *       paths the user did not pick, saves the NW.js backup with
@@ -18,13 +18,13 @@
  *       does), imports it with the app's own import code, reloads, unlocks with
  *       the wallet password, and compares. Exits 1 on any mismatch.
  *
- *   node app-check.mjs art <FreeWallet.app (Tauri, built with --features test-hooks)>
+ *   node app-check.mjs art <Frogwallet.app (Tauri, built with --features test-hooks)>
  *       Shows a remote image, a missing remote image and a plain-http image
  *       through the page's artwork code and checks, from webview snapshots,
  *       that the sandboxed viewer frame drew the first, left the second blank
  *       and that the third was never framed. Needs network access.
  *
- *   node app-check.mjs servers <FreeWallet.app (Tauri, built with --features test-hooks)>
+ *   node app-check.mjs servers <Frogwallet.app (Tauri, built with --features test-hooks)>
  *       Stores custom plain-http server settings, reloads, and checks that the
  *       app uses its built-in https servers anyway, that the Settings page shows
  *       the built-in notice in place of the server fields, that saving server

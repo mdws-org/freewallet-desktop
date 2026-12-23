@@ -89,6 +89,7 @@ test('under the shell the private key view asks for the password and shows the k
     assert.equal(s.calls.length, 2);
     assert.equal(p.seen.keys.length, 1);
     // The page has no key of its own to give, and does not look for one.
+    assert.deepEqual(plain(p.FW.WALLET_KEYS), {});
     assert.equal(vm.runInContext("getPrivateKey('mainnet', args[0], true)", p), false);
     assert.equal(p.seen.walletReads, 0);
 });
@@ -139,14 +140,21 @@ test('under the shell the passphrase view asks for the password and shows the wo
     p.FW.WALLET_FORMAT = 1;
     vm.runInContext('dialogPassphrase()', p);
     assert.deepEqual(plain(s.calls), []);
-    pressOk(p, 'wrong');
+    const wrong = pressOk(p, 'wrong');
     await settle();
     assert.deepEqual(plain(p.seen.passphrases), []);
     assert.deepEqual(plain(p.seen.messages), [[null, 'Invalid password', true]]);
-    pressOk(p, 'right');
+    assert.equal(wrong.closed, 0, 'the prompt stays for another try');
+    assert.equal(pressOk(p, 'right').closed, 0);
     await settle();
     assert.deepEqual(s.calls.map((c) => c[0] + ' ' + c[1].password), ['vault_reveal_seed wrong', 'vault_reveal_seed right']);
     assert.deepEqual(plain(p.seen.passphrases), ['abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about']);
+    // A second view asks again: the first answer was not kept.
+    vm.runInContext('dialogPassphrase()', p);
+    assert.equal(p.seen.dialogs.length, 2);
+    assert.equal(s.calls.length, 2);
+    assert.equal(p.seen.passphrases.length, 1);
+    assert.deepEqual(plain(p.FW.WALLET_KEYS), {});
     // With no seed handed over, the page under the shell has no passphrase to give.
     assert.equal(vm.runInContext('getWalletPassphrase()', p), false);
     assert.equal(p.seen.walletReads, 0);
@@ -194,7 +202,8 @@ test('under the shell keys to import go to the shell as typed, and the page list
     ]);
     assert.deepEqual(plain(p.seen.records), ['record after key one', 'record after p2wpkh:key two', 'record after key one again']);
     assert.deepEqual(plain(p.WalletHost.session.imported), ['addr 1', 'addr 2']);
-    // The page read no key and wrote no record of its own.
+    // The page read no key, kept none and wrote no record of its own.
+    assert.deepEqual(plain(p.FW.WALLET_KEYS), {});
     assert.equal(p.seen.parsed, 0);
     assert.equal(p.seen.persisted, 0);
     assert.equal(vm.runInContext("addWalletPrivkey('" + KEYS[0].wif_mainnet + "')", p), false);

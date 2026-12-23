@@ -135,6 +135,8 @@ const NW_SIGN = `function (r, done) {
   };
   var segwits = FW.WALLET_ADDRESSES.filter(function (a) { return a.address.indexOf('bc1q') === 0; });
   var legacy = r.addrs[0], legacy2 = r.addrs[1], segwit = segwits[0].address, segwit2 = segwits[1].address, taproot = r.taproot;
+  // What this build's private key dialog shows for a Segwit and a Taproot address.
+  r.keyViews = [segwit, taproot].filter(Boolean).map(function (a) { return { address: a, shown: getPrivateKey('mainnet', a, true) }; });
   var n = 0;
   var parent = function (address) {
     var tx = new J.Transaction();
@@ -273,6 +275,40 @@ function tauriScript(params) {
     var J = bitcoinjs6, B = J.Buffer, tx = J.Transaction.fromHex(hex),
       h = tx.hashForWitnessV1(0, [B.from(e.env.lockScript, 'hex')], [e.env.value], 0, FWTaproot.tapleafHash(B.from(e.env.envelopeScript, 'hex'), 0xc0));
     return tx.ins[0].witness.length === 3 && J.ecc.verifySchnorr(B.from(h), B.from(e.env.revealPubkey, 'hex'), B.from(tx.ins[0].witness[0]));
+  };
+  // View the private key of a Segwit and of a Taproot address of the new
+  // wallet through the app's dialog, typing the password into its prompt, and
+  // report each against the text the NW.js build's dialog showed.
+  var keyViews = function (password, next) {
+    // A hidden page's CSS transitions never end; dialogs open and close without them.
+    var still = document.createElement('style');
+    still.textContent = '.fade{transition:none!important}.modal.fade .modal-dialog{transition:none!important}';
+    document.head.appendChild(still);
+    var box = '.dialog-view-privkey .btc-wallet-blackbox', k = 0;
+    var wait = function (cond, then) {
+      var t0 = Date.now(), i = setInterval(function () {
+        var ok = cond();
+        if (!ok && Date.now() - t0 < 20000) return;
+        clearInterval(i);
+        then(ok);
+      }, 50);
+    };
+    var view = function () {
+      if (k === P.keyViews.length) { next(); return; }
+      var v = P.keyViews[k++];
+      dialogViewPrivateKey(v.address);
+      wait(function () { return $('.btc-wallet-password .btn-success').length === 1; }, function (asked) {
+        $('.btc-wallet-password [name="wallet_password"]').last().val(password);
+        $('.btc-wallet-password .btn-success').last().click();
+        wait(function () { return $(box).length > 0; }, function (shown) {
+          var text = shown ? $(box).last().text() : '';
+          rep('private key view ' + k + ' asked=' + asked + ' same=' + (text === v.shown) + ' prefix=' + (text.indexOf('p2wpkh:') === 0));
+          $.each(BootstrapDialog.dialogs, function (id, d) { try { d.close(); } catch (e) {} });
+          wait(function () { return $(box).length === 0 && $('.btc-wallet-password').length === 0; }, view);
+        });
+      });
+    };
+    view();
   };
   // Sign every fixed transaction and envelope the NW.js build signed, through
   // the shell, and report each against that build's result.
@@ -416,7 +452,7 @@ function tauriScript(params) {
                 }, 300);
               }, function () { rep('check password right=false'); again(); });
             };
-            try { signChecks(checkPassword); } catch (e) { rep('error sign checks ' + e); checkPassword(); }
+            try { keyViews(P.walletPass, function () { signChecks(checkPassword); }); } catch (e) { rep('error sign checks ' + e); checkPassword(); }
           });
         });
       } else {
@@ -507,6 +543,13 @@ function tauriScript(params) {
         // prompt it opens first, and say whether the secret was shown and
         // whether it is the expected one.
         var viewByDialog = function (open, password, selector, expected, next) {
+          // A view closed just before is gone from the page before the next is read.
+          until(function () { return $(selector).length === 0; }, function (gone) {
+            if (!gone) rep('error an earlier view is still open: ' + selector);
+            viewNow(open, password, selector, expected, next);
+          });
+        };
+        var viewNow = function (open, password, selector, expected, next) {
           pressDialog(open,
             function () { $('.btc-wallet-password [name="wallet_password"]').last().val(password); },
             function () { return $(selector).length > 0; },
@@ -690,6 +733,8 @@ async function tauri(app, nwResult) {
   const r = JSON.parse(readFileSync(nwResult, 'utf8'));
   // What the Tauri build must match is the release, not whatever NW.js build was at hand.
   if (r.version !== REFERENCE_VERSION || r.isNwjs !== true) throw new Error(`the reference result is from version ${r.version}, not the ${REFERENCE_VERSION} NW.js release`);
+  const views = (r.keyViews || []).map((v) => typeof v.shown === 'string' && v.shown.startsWith('p2wpkh:'));
+  if (views.length !== 2 || views[0] !== true || views[1] !== false) throw new Error('the reference result has no private key views for a Segwit and a Taproot address; make it again with this script');
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'fw-app-check-')));
   const savePath = join(dir, 'freewallet-backup.json');
   let saved = null;
@@ -697,7 +742,7 @@ async function tauri(app, nwResult) {
   const script = join(dir, 'test.js');
   writeFileSync(script, tauriScript({ words: r.words, backup: r.backup, backupPass: BACKUP_PASS, walletPass: WALLET_PASS, newPass: 'throwaway wallet 3', probe,
     addrs: r.addrs, sig: r.sig, wif0: r.wif0, taproot: r.taproot, addressList: r.addressList, message: SIGN_MESSAGE,
-    signCases: r.signCases, signEnvelopes: r.signEnvelopes }), { mode: 0o600 });
+    signCases: r.signCases, signEnvelopes: r.signEnvelopes, keyViews: r.keyViews }), { mode: 0o600 });
   const lines = [];
   const child = spawn(macosBinary(app), TAURI_ARGS, { env: { ...process.env, FW_TEST_SCRIPT: script, FW_TEST_PICK: savePath }, stdio: ['ignore', 'pipe', 'inherit'], detached: true });
   try {
@@ -754,6 +799,8 @@ async function tauri(app, nwResult) {
     'private key dialog same=true',
     'passphrase dialog wrong password shown=false',
     'passphrase dialog same=true page seed=false key=false keys=0',
+    'private key view 1 asked=true same=true prefix=true',
+    'private key view 2 asked=true same=true prefix=false',
     'downgraded iter=310000 locked=true',
     'upgrade open=true iter=600000 pure=0 addr0 same=true',
     'page opens shell record=true',
@@ -783,6 +830,7 @@ async function tauri(app, nwResult) {
   const names = r.signCases.map((c) => c.name).join(',') + ' / ' + r.signEnvelopes.map((e) => e.name).join(',');
   if (names !== 'legacy,legacy to segwit,segwit,segwit 2,taproot,p2sh / segwit,taproot') want.push('every signing case from the NW.js build (got ' + names + ')');
   const missing = want.filter((w) => !lines.includes(w));
+  for (const l of lines.filter((l) => l.startsWith('error '))) missing.push('no error reported (got: ' + l + ')');
   if (!lines.some((l) => /^ui .* host=tauri isNW=false /.test(l))) missing.push('ui host=tauri isNW=false');
   // Derived in JS, this unlock takes far longer than five seconds.
   const unlockMs = Number((lines.find((l) => l.startsWith('unlock ms=')) || '').slice(10) || NaN);

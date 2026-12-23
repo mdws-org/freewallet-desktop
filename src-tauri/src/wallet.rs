@@ -498,11 +498,18 @@ mod tests {
         let w = &v["wallets"][3];
         let seed = text(w, "seed");
         let wallet = Wallet::default();
-        let record = wallet.create("a password 12", seed, None).unwrap().record.unwrap();
+        wallet.create("a password 12", seed, None).unwrap();
+        // One imported key beside the wallet's own.
+        let signs = sign_vectors();
+        let key = text(&signs["keys"][0], "wif_mainnet");
+        let made = wallet.import_key(key, false).unwrap();
+        let (record, imported) = (made.record, Some(made.address.as_str()));
         for wrong in ["", "a password 1", "a password 12 ", "A password 12", "another password 34"] {
             assert_eq!(wallet.reveal_seed(wrong).err().as_deref(), Some("wrong-password"), "{wrong:?}");
             assert_eq!(wallet.reveal_key(wrong, false, Some(0), None).err().as_deref(), Some("wrong-password"), "{wrong:?}");
+            assert_eq!(wallet.reveal_key(wrong, false, None, imported).err().as_deref(), Some("wrong-password"), "{wrong:?}");
         }
+        assert_eq!(wallet.reveal_key("a password 12", false, None, imported).unwrap(), key);
         assert_eq!(wallet.reveal_seed("a password 12").unwrap(), seed);
         assert_eq!(wallet.reveal_key("a password 12", false, Some(0), None).unwrap(), text(&w["children"][0], "wif_mainnet"));
 
@@ -510,13 +517,18 @@ mod tests {
         wallet.set_password("a password 12", "another password 34", &record).unwrap();
         assert_eq!(wallet.reveal_seed("a password 12").err().as_deref(), Some("wrong-password"));
         assert_eq!(wallet.reveal_key("a password 12", false, Some(0), None).err().as_deref(), Some("wrong-password"));
+        assert_eq!(wallet.reveal_key("a password 12", false, None, imported).err().as_deref(), Some("wrong-password"));
         assert_eq!(wallet.reveal_seed("another password 34").unwrap(), seed);
+        assert_eq!(wallet.reveal_key("another password 34", false, Some(0), None).unwrap(), text(&w["children"][0], "wif_mainnet"));
+        assert_eq!(wallet.reveal_key("another password 34", false, None, imported).unwrap(), key);
 
         // Locked, the right password shows nothing either, Auto-BTCpay on or off.
         wallet.set_autopay(true).unwrap();
         wallet.lock().unwrap();
         assert_eq!(wallet.reveal_seed("another password 34").err().as_deref(), Some("locked"));
         assert_eq!(wallet.reveal_key("another password 34", false, Some(0), None).err().as_deref(), Some("locked"));
+        assert_eq!(wallet.reveal_key("another password 34", false, None, imported).err().as_deref(), Some("locked"));
+        assert!(wallet.public_key(false, None, imported).is_ok(), "Auto-BTCpay still signs with an imported key");
         assert!(wallet.public_key(false, Some(0), None).is_ok(), "Auto-BTCpay still signs");
         wallet.set_autopay(false).unwrap();
         assert_eq!(wallet.reveal_key("another password 34", false, Some(0), None).err().as_deref(), Some("locked"));
@@ -547,6 +559,9 @@ mod tests {
             assert_eq!(made.address, text(c, "address"), "key {} {} prefix {prefix} on {}", c["key"], text(c, "wif"), text(c, "network"));
             assert_eq!(wallet.reveal_key("a password 12", testnet, None, Some(&made.address)).unwrap(), wif, "kept without the prefix");
             assert_eq!(wallet.public_key(testnet, None, Some(&made.address)).unwrap(), text(k, "public_key"));
+            // And it signs by that address, as the page's libraries sign with that key.
+            let digest = &k["digests"][0];
+            assert_eq!(wallet.sign(testnet, None, Some(&made.address), "ecdsa", &[text(digest, "digest").to_string()]).unwrap()[0], text(digest, "ecdsa"));
             filed.push(made.address);
         }
         assert_eq!((filed.len(), refused), (56, 8));
@@ -641,6 +656,8 @@ mod tests {
         assert!(!status.unlocked && status.autopay);
         assert!(wallet.public_key(false, Some(0), None).is_ok());
         assert_eq!(wallet.reveal_key("a password 12", false, Some(0), None).err().as_deref(), Some("locked"));
+        assert_eq!(wallet.import_key(text(&sign_vectors()["keys"][0], "wif_mainnet"), false).err().as_deref(), Some("locked"));
+        assert_eq!(wallet.remove_key("a").err().as_deref(), Some("locked"));
         assert_eq!(wallet.reveal_seed("a password 12").err().as_deref(), Some("locked"));
         assert_eq!(wallet.set_password("a password 12", "x", &record).err().as_deref(), Some("locked"));
 

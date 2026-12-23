@@ -91,6 +91,7 @@ $(document).ready(function(){
             // Handle signing the message and populating the 'Signed' box
             var network   = (FW.WALLET_NETWORK==2) ? 'testnet' : 'mainnet',
                 signature = null;
+            withAddressKey(network, vals.source, function(){
             try {
                 signature = signMessage(network, vals.source, vals.message);
             } catch(e){
@@ -102,6 +103,7 @@ $(document).ready(function(){
                 updateTransactionStatus('error', 'Error signing message!');
             }
             $('#signed-message').val(signature);
+            });
         }
     })
 

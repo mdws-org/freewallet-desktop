@@ -327,6 +327,52 @@ mod tests {
         v[field].as_str().unwrap_or_else(|| panic!("vector field {field}"))
     }
 
+    // The key and chain code inside a published extended private key.
+    fn published(xprv: &str) -> (String, String) {
+        let raw = bs58::decode(xprv).with_check(None).into_vec().expect("a valid extended key");
+        (to_hex(&raw[46..78]), to_hex(&raw[13..45]))
+    }
+
+    fn seeded(seed_hex: &str) -> Node {
+        master(&hex::decode(seed_hex).unwrap())
+    }
+
+    fn parts(node: &Node) -> (String, String) {
+        (to_hex(node.key.as_slice()), node.chain_hex())
+    }
+
+    // The test vectors published in BIP32 (bip-0032.mediawiki).
+    #[test]
+    fn follows_the_published_bip32_vectors_except_where_bitcore_does_not() {
+        // Vector 1.
+        let m = seeded("000102030405060708090a0b0c0d0e0f");
+        assert_eq!(parts(&m), published("xprv9s21ZrQH143K3QTDL4LXw2F7HEK3wJUD2nW2nRk4stbPy6cq3jPPqjiChkVvvNKmPGJxWUtg6LnF5kejMRNNU3TGtRBeJgk33yuGBxrMPHi"));
+        let m0h = child(&m, 0, true);
+        assert_eq!(parts(&m0h), published("xprv9uHRZZhk6KAJC1avXpDAp4MDc3sQKNxDiPvvkX8Br5ngLNv1TxvUxt4cV1rGL5hj6KCesnDYUhd7oWgT11eZG7XnxHrnYeSvkzY7d2bhkJ7"));
+        assert_eq!(parts(&child(&m0h, 1, false)), published("xprv9wTYmMFdV23N2TdNG573QoEsfRrWKQgWeibmLntzniatZvR9BmLnvSxqu53Kw1UmYPxLgboyZQaXwTCg8MSY3H2EU4pWcQDnRnrVA1xe8fs"));
+
+        // Vector 2.
+        let m = seeded("fffcf9f6f3f0edeae7e4e1dedbd8d5d2cfccc9c6c3c0bdbab7b4b1aeaba8a5a29f9c999693908d8a8784817e7b7875726f6c696663605d5a5754514e4b484542");
+        assert_eq!(parts(&m), published("xprv9s21ZrQH143K31xYSDQpPDxsXRTUcvj2iNHm5NUtrGiGG5e2DtALGdso3pGz6ssrdK4PFmM8NSpSBHNqPqm55Qn3LqFtT2emdEXVYsCzC2U"));
+        assert_eq!(parts(&child(&m, 0, false)), published("xprv9vHkqa6EV4sPZHYqZznhT2NPtPCjKuDKGY38FBWLvgaDx45zo9WQRUT3dKYnjwih2yJD9mkrocEZXo1ex8G81dwSM1fwqWpWkeS3v86pgKt"));
+
+        // Vector 4: a child key that begins with a zero byte keeps it.
+        let m = seeded("3ddd5602285899a946114506157c7997e5444528f3003f6134712147db19b678");
+        assert_eq!(parts(&m), published("xprv9s21ZrQH143K48vGoLGRPxgo2JNkJ3J3fqkirQC2zVdk5Dgd5w14S7fRDyHH4dWNHUgkvsvNDCkvAwcSHNAQwhwgNMgZhLtQC63zxwhQmRv"));
+        let m0h = child(&m, 0, true);
+        assert_eq!(parts(&m0h), published("xprv9vB7xEWwNp9kh1wQRfCCQMnZUEG21LpbR9NPCNN1dwhiZkjjeGRnaALmPXCX7SgjFTiCTT6bXes17boXtjq3xLpcDjzEuGLQBM5ohqkao9G"));
+        assert!(parts(&m0h).0.starts_with("00"));
+
+        // Vector 3: the master key begins with a zero byte. BIP32 hashes it at
+        // its full 32 bytes; bitcore-lib's derive drops the zero (the vector
+        // was added for bitpay/bitcore-lib#47), and the wallet's addresses are
+        // the ones bitcore-lib gives.
+        let m = seeded("4b381541583be4423346c643850da4b320e46a87ae3d2a4e6da11eba819cd4acba45d239319ac14f863b8d5ab5a0d0c64d2e8a1e7d1457df2e5a3c51c73235be");
+        assert_eq!(parts(&m), published("xprv9s21ZrQH143K25QhxbucbDDuQ4naNntJRi4KUfWT7xo4EKsHt2QJDu7KXp1A3u7Bi1j8ph3EGsZ9Xvz9dGuVrtHHs7pXeTzjuxBrCmmhgC6"));
+        assert!(parts(&m).0.starts_with("00"));
+        assert_ne!(parts(&child(&m, 0, true)), published("xprv9uPDJpEQgRQfDcW7BkF7eTya6RPxXeJCqCJGHuCJ4GiRVLzkTXBAJMu2qaMWPrS7AANYqdq6vcBcBUdJCVVFceUvJFjaPdGZ2y9WACViL4L"));
+    }
+
     #[test]
     fn derives_the_account_and_address_keys_bitcore_does() {
         let v = vectors();

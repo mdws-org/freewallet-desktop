@@ -299,6 +299,8 @@ function loadPage(page, callback){
 
 // Initialize / Load the wallet
 function initWallet(){
+    if(WalletHost.active)
+        WalletHost.init();
     // Presence is judged on the raw records, not on whether they parse: a
     // damaged vault must still be treated as a wallet, never as an invitation
     // to create a new one over it.
@@ -372,6 +374,8 @@ function resetWallet(){
     ss.removeItem('wallet');
     ss.removeItem('walletPassword');
     ss.removeItem('skipWalletAuth');
+    if(WalletHost.active)
+        WalletHost.reset();
     FW.WALLET_ADDRESS   = null;
     FW.WALLET_ADDRESSES = []
     FW.WALLET_BALANCES  = [];
@@ -402,8 +406,9 @@ function generateWalletPassphrase(isBip39=false){
 }
 
 
-// Create HD wallet
-function createWallet( passphrase, isBip39=false, password ){
+// Create HD wallet. done runs once the wallet exists: at once where the page
+// writes the record itself, later under the shell, which writes it.
+function createWallet( passphrase, isBip39=false, password, done ){
     var wallet = false;
     // A wallet password is mandatory. Earlier versions generated a random
     // password and stored it in cleartext beside the ciphertext, which meant the
@@ -420,6 +425,36 @@ function createWallet( passphrase, isBip39=false, password ){
     } else {
         wallet = Mnemonic.fromWords(passphrase.trim().split(" ")).toHex();
     }
+    var finish = function(){
+        ls.setItem('walletNetwork',1);
+        ss.removeItem('skipWalletAuth');
+        // Set the wallet format (0 = Counterwallet, 1=BIP39)
+        FW.WALLET_FORMAT = (isBip39) ? 1 : 0;
+        ls.setItem('walletFormat', FW.WALLET_FORMAT); // 
+        // Add the first 10 addresses to the wallet (both mainnet and testnet)
+        var networks = ['mainnet','testnet'];
+        networks.forEach(function(net){
+            for(var i=0;i<10;i++){
+                addNewWalletAddress(net, 'normal');
+                addNewWalletAddress(net, 'bech32');
+            }
+        });
+        // Set current address to first address in wallet
+        // This also handles saving FW.WALLET_ADDRESSES to disk
+        setWalletAddress(getWalletAddress(0), true);
+        if(typeof done=='function')
+            done();
+    };
+    // Under the shell the seed is handed over here and the page keeps no copy.
+    if(WalletHost.active){
+        WalletHost.create(password, wallet).then(function(r){
+            storeVaultRecord(r.record);
+            finish();
+        }, function(e){
+            dialogMessage(null, 'The wallet could not be created (' + e + ').', true);
+        });
+        return;
+    }
     // Derive the at-rest key from the password (PBKDF2), keep it in memory, and
     // store only the KDF descriptor + verifier -- never the password itself. The
     // descriptor and both encrypted blobs live in one record (writeVault) so the
@@ -428,22 +463,7 @@ function createWallet( passphrase, isBip39=false, password ){
     FW.WALLET_ENCKEY = mk.keyset;
     ss.setItem('wallet', wallet);
     writeVault(mk.descriptor); // encrypts wallet + (empty) keys under FW.WALLET_ENCKEY
-    ls.setItem('walletNetwork',1);
-    ss.removeItem('skipWalletAuth');
-    // Set the wallet format (0 = Counterwallet, 1=BIP39)
-    FW.WALLET_FORMAT = (isBip39) ? 1 : 0;
-    ls.setItem('walletFormat', FW.WALLET_FORMAT); // 
-    // Add the first 10 addresses to the wallet (both mainnet and testnet)
-    var networks = ['mainnet','testnet'];
-    networks.forEach(function(net){
-        for(var i=0;i<10;i++){
-            addNewWalletAddress(net, 'normal');
-            addNewWalletAddress(net, 'bech32');
-        }
-    });
-    // Set current address to first address in wallet
-    // This also handles saving FW.WALLET_ADDRESSES to disk
-    setWalletAddress(getWalletAddress(0), true);
+    finish();
 }
 
 // Handle generating a new indexed address and adding it to the wallet
@@ -478,10 +498,8 @@ function addNewWalletAddress(net=1, type='normal'){
     if(!init)
         idx++; 
     // Generate new address
-    var w = getWallet(),
-        n = bc.Networks[network],
-        s = bc.HDPrivateKey.fromSeed(w, n),
-        d = s.derive("m/0'/0/" + idx);
+    var n = bc.Networks[network],
+        d = { publicKey: walletAddressPublicKey(idx, n) };
     label = 'Address #' + (idx + 1);
     // Support generating Normal Addresses (P2PKH)
     if(type=='normal')
@@ -525,20 +543,143 @@ function writeVault( descriptor ){
     if(!FW.WALLET_ENCKEY) throw new Error('writeVault called with no session key');
     var wallet = getWallet();
     if(wallet===null || wallet===undefined) return false;
-    ls.setItem('walletVault', JSON.stringify({
+    storeVaultRecord(JSON.stringify({
         v: 2,
         crypto: descriptor,
         wallet: WalletCrypto.encrypt(wallet, FW.WALLET_ENCKEY),
         keys:   WalletCrypto.encrypt(JSON.stringify(FW.WALLET_KEYS), FW.WALLET_ENCKEY)
     }));
-    ls.setItem('walletEncrypted', 1);
-    FW.WALLET_ENCRYPTED = 1;
-    ss.removeItem('skipWalletAuth');
     // A live Auto-BTCpay key stash tracks the wallet's imported keys, so a key
     // imported or removed after auto-pay was enabled is reflected in it.
     if(ss.getItem('btcpayWallet')!==null)
         ss.setItem('btcpayKeys', JSON.stringify(FW.WALLET_KEYS));
     return true;
+}
+
+// Store a wallet record (the JSON text of {v, crypto, wallet, keys}) as the
+// wallet on this device.
+function storeVaultRecord( record ){
+    ls.setItem('walletVault', record);
+    ls.setItem('walletEncrypted', 1);
+    FW.WALLET_ENCRYPTED = 1;
+    ss.removeItem('skipWalletAuth');
+}
+
+// The public key of the address at an index under an account node
+// (m/0'/0/index), from the account's public key and chain code alone.
+function accountAddressPublicKey( account, index, network ){
+    return new bc.HDPublicKey({
+        network: network,
+        depth: 2,
+        parentFingerPrint: 0,
+        childIndex: 0,
+        chainCode: account.chain,
+        publicKey: account.public_key
+    }).derive(index).publicKey;
+}
+
+// The public key of the wallet address at an index, or null while the wallet
+// is locked. Under the shell the page has the account's public key and not the
+// seed.
+function walletAddressPublicKey( index, network ){
+    if(WalletHost.active){
+        var account = WalletHost.session.account;
+        return account ? accountAddressPublicKey(account, index, network) : null;
+    }
+    var w = getWallet();
+    return w ? bc.HDPrivateKey.fromSeed(w, network).derive("m/0'/0/" + index).publicKey : null;
+}
+
+// Run fn where getPrivateKey can give the key of an address. The page reads it
+// from its own session; under the shell the key is borrowed for the length of
+// fn, so fn must read it before it returns.
+function withAddressKey( network, address, fn ){
+    if(!WalletHost.active){
+        fn();
+        return;
+    }
+    var index = null;
+    FW.WALLET_ADDRESSES.forEach(function(item){
+        if(item.address==address && typeof item.index==='number')
+            index = item.index;
+    });
+    WalletHost.withKey(network=='testnet', index, address, fn);
+}
+
+// Run fn where getWalletPassphrase can give the passphrase.
+function withWalletSeed( fn ){
+    if(WalletHost.active)
+        WalletHost.withSeed(fn);
+    else
+        fn();
+}
+
+// Whether a password is the wallet's: yes or no runs with the answer.
+function checkWalletPassword( password, yes, no ){
+    if(!WalletHost.active){
+        (isValidWalletPassword(password) ? yes : no)();
+        return;
+    }
+    WalletHost.once(function(){
+        return WalletHost.checkPassword(password, ls.getItem('walletVault')).then(function(ok){
+            (ok ? yes : no)();
+        }, no);
+    });
+}
+
+// Open the stored record in the shell. Resolves to false once the wallet is
+// unlocked, or to the shell's reason for refusing.
+function hostOpenWallet( pass ){
+    return WalletHost.open(pass, ls.getItem('walletVault')).then(function(r){
+        // r.record is the wallet re-keyed at the current round count.
+        if(r.record){
+            try { storeVaultRecord(r.record); } catch(e){ console.log('error =', e); }
+        }
+        discardV1Backup();
+        return false;
+    }, function(reason){
+        return reason || 'failed';
+    });
+}
+
+// Unlock under the shell, with the fallbacks the page applies itself: a record
+// that cannot be read, or that does not decrypt under a proven password, is
+// rebuilt from the legacy copy when one is still on disk. Resolves to
+// {err, rebuilt}, err being the message to show or false.
+function hostUnlockWallet( pass, unreadable, undecryptable ){
+    var recover = function(verified, message){
+        return Promise.resolve(recoverVaultFromV1Backup(pass, verified, rebuildVaultFromV1Host)).then(function(rebuilt){
+            return { err: rebuilt ? false : message, rebuilt: !!rebuilt };
+        });
+    };
+    if(readVault()===null)
+        return recover(false, unreadable);
+    return hostOpenWallet(pass).then(function(reason){
+        if(reason=='damaged')
+            return recover(true, undecryptable);
+        return { err: reason ? 'Invalid password' : false, rebuilt: false };
+    });
+}
+
+// Change the password under the shell, in the order the page checks it: the
+// current password, then the rules for a new one. Resolves like hostUnlockWallet.
+function hostChangeWalletPassword( current, pass, confirm ){
+    var record = ls.getItem('walletVault');
+    return WalletHost.checkPassword(current, record).then(function(ok){
+        if(!ok)
+            return 'Current password is not correct';
+        var err = validateNewWalletPassword(pass, confirm);
+        if(err)
+            return err;
+        return WalletHost.setPassword(current, pass, record).then(function(written){
+            storeVaultRecord(written);
+            return false;
+        });
+    }).then(function(err){
+        return { err: err, rebuilt: false };
+    }, function(){
+        return { err: 'The wallet password could not be changed', rebuilt: false };
+    });
 }
 
 // Unlock a v2 wallet with an already-derived keyset (from
@@ -635,10 +776,11 @@ function upgradeWalletKdf( password ){
 // Migrate a legacy (v1) wallet to v2 on unlock, backing up the old blobs and
 // verifying the new ones decrypt back to the identical plaintext before the old
 // ones are replaced. The backup is discarded only on the next successful v2
-// unlock (see decryptWallet). enteredPassword is required for a v1 wallet that
+// unlock (see decryptWallet). rebuild, when given, replaces rebuildVaultFromV1
+// and may return a promise of its result. enteredPassword is required for a v1 wallet that
 // already had a user password; newPassword is the password the user chooses for
 // a former no-password ("convenience") wallet. Returns true on success.
-function migrateWalletToV2( enteredPassword, newPassword ){
+function migrateWalletToV2( enteredPassword, newPassword, rebuild ){
     var wasEncrypted = parseInt(ls.getItem('walletEncrypted'))===1,
         storedPw     = ls.getItem('walletPassword');
     var v1pw;
@@ -650,7 +792,7 @@ function migrateWalletToV2( enteredPassword, newPassword ){
     }
     // The new password: the existing one for an already-encrypted wallet, or the
     // user's chosen password for a former convenience wallet.
-    return rebuildVaultFromV1(v1pw, wasEncrypted ? enteredPassword : newPassword);
+    return (rebuild || rebuildVaultFromV1)(v1pw, wasEncrypted ? enteredPassword : newPassword);
 }
 
 // Rebuild the v2 vault from the legacy blobs that migration keeps on disk until
@@ -663,13 +805,13 @@ function migrateWalletToV2( enteredPassword, newPassword ){
 // former no-password wallet's legacy password is the stored convenience one and
 // is usable only once the v2 verifier has vouched for `password`. Returns true
 // when the vault was rebuilt and the wallet is unlocked.
-function recoverVaultFromV1Backup( password, v2Verified ){
+function recoverVaultFromV1Backup( password, v2Verified, rebuild ){
     var storedPw = ls.getItem('walletPassword');
     if(ls.getItem('wallet')===null || storedPw===null) return false;
     if(WalletCrypto.legacyVerify(password, storedPw))
-        return rebuildVaultFromV1(password, password);
+        return (rebuild || rebuildVaultFromV1)(password, password);
     if(!v2Verified) return false;
-    return rebuildVaultFromV1(WalletCrypto.legacyConveniencePassword(storedPw), password);
+    return (rebuild || rebuildVaultFromV1)(WalletCrypto.legacyConveniencePassword(storedPw), password);
 }
 
 // Decrypt the legacy (v1) blobs with v1pw, encrypt them under newPw, verify the
@@ -677,11 +819,9 @@ function recoverVaultFromV1Backup( password, v2Verified ){
 // leave the wallet unlocked. Returns false, having written nothing, on any
 // failure.
 function rebuildVaultFromV1( v1pw, newPw ){
-    var wallet   = WalletCrypto.decryptV1(ls.getItem('wallet'), v1pw),
-        keysBlob = ls.getItem('walletKeys'),
-        privkeys = keysBlob ? WalletCrypto.decryptV1(keysBlob, v1pw) : '{}';
-    if(wallet===null || privkeys===null) return false;
-    if(!newPw) return false;
+    var v1 = readV1Wallet(v1pw);
+    if(!v1 || !newPw) return false;
+    var wallet = v1.wallet, privkeys = v1.privkeys;
     var mk = WalletCrypto.makeCrypto(newPw),
         encWallet = WalletCrypto.encrypt(wallet, mk.keyset),
         encKeys   = WalletCrypto.encrypt(privkeys, mk.keyset);
@@ -699,6 +839,28 @@ function rebuildVaultFromV1( v1pw, newPw ){
     FW.WALLET_KEYS = JSON.parse(privkeys);
     writeVault(mk.descriptor);
     return true;
+}
+
+// The legacy (v1) blobs decrypted with their password: {wallet, privkeys}, or
+// null when either does not decrypt.
+function readV1Wallet( v1pw ){
+    var wallet   = WalletCrypto.decryptV1(ls.getItem('wallet'), v1pw),
+        keysBlob = ls.getItem('walletKeys'),
+        privkeys = keysBlob ? WalletCrypto.decryptV1(keysBlob, v1pw) : '{}';
+    return (wallet===null || privkeys===null) ? null : { wallet: wallet, privkeys: privkeys };
+}
+
+// rebuildVaultFromV1 under the shell, which writes the record and keeps the
+// decrypted wallet. Resolves to true when the wallet was rebuilt and unlocked.
+function rebuildVaultFromV1Host( v1pw, newPw ){
+    var v1 = readV1Wallet(v1pw);
+    if(!v1 || !newPw) return Promise.resolve(false);
+    return WalletHost.create(newPw, v1.wallet, v1.privkeys).then(function(r){
+        storeVaultRecord(r.record);
+        return true;
+    }, function(){
+        return false;
+    });
 }
 
 // Discard the pre-migration legacy (v1) blobs once a v2 unlock has proven the
@@ -723,12 +885,14 @@ function getWallet(){
 // ss 'wallet' for the length of a payment while the wallet is locked. The
 // derived key exists only after a password was verified, so both are required.
 function isWalletUnlocked(){
+    if(WalletHost.active)
+        return WalletHost.session.unlocked;
     return ss.getItem('wallet')!==null && !!FW.WALLET_ENCKEY;
 }
 
-// Get 12-word passphrase
+// Get 12-word passphrase. Under the shell it can be read inside withWalletSeed.
 function getWalletPassphrase(){
-    var w = getWallet(),
+    var w = WalletHost.active ? WalletHost.seed() : getWallet(),
         p = false;
     if(w){
         // Counterwallet's Mnemonic wordlist
@@ -749,6 +913,8 @@ function getWalletPassphrase(){
 // auto-lock timer fires. It lives until auto-pay is disabled, the wallet is
 // reset, or the app closes; the order form says so where the user opts in.
 function lockWallet(){
+    if(WalletHost.active)
+        WalletHost.lock();
     ss.removeItem('wallet');
     ss.removeItem('walletPassword');
     // Drop the derived key from memory so a locked wallet holds no secret.
@@ -764,12 +930,10 @@ function getWalletAddress( index ){
     NETWORK = bc.Networks[net];
     if(typeof index === 'number'){
         // var type
-        var w = getWallet(),
+        var k = walletAddressPublicKey(index, NETWORK),
             a = null;
-        if(w){
-            k = bc.HDPrivateKey.fromSeed(w, NETWORK),
-            d = k.derive("m/0'/0/" + index),
-            a = bc.Address(d.publicKey, NETWORK).toString();
+        if(k){
+            a = bc.Address(k, NETWORK).toString();
         } else {
             dialogMessage('<i class="fa fa-lg fa-fw fa-exclamation-circle"></i> Error(s)', errors.join('<br/>') );
         }
@@ -843,6 +1007,12 @@ function removeWalletAddress( address ){
         delete FW.WALLET_KEYS[address];
     // Save wallet addresses info to disk
     ls.setItem('walletAddresses', JSON.stringify(FW.WALLET_ADDRESSES));
+    // Under the shell the record changes only when an imported key goes
+    if(WalletHost.active){
+        if(WalletHost.session.imported.indexOf(address)!==-1)
+            WalletHost.removeKey(address).then(storeVaultRecord, function(e){ console.log('error =', e); });
+        return;
+    }
     // Re-encrypt the wallet under the current session key
     persistWallet();
 }
@@ -924,10 +1094,17 @@ function addWalletPrivkey(key){
             addWalletAddress(network, address, 'Imported Address #' + (cnt + 1), 2, null);
             // Save wallet addresses info to disk
             ls.setItem('walletAddresses', JSON.stringify(FW.WALLET_ADDRESSES));
-            // Add address and private key to keys array
-            FW.WALLET_KEYS[address] = sanitizedKey;
-            // Re-encrypt the wallet under the current session key
-            persistWallet();
+            if(WalletHost.active){
+                // The shell keeps the key and writes the record that holds it
+                WalletHost.importKey(address, sanitizedKey).then(storeVaultRecord, function(e){
+                    dialogMessage(null, 'The private key could not be saved (' + e + '). Unlock the wallet and import it again.', true);
+                });
+            } else {
+                // Add address and private key to keys array
+                FW.WALLET_KEYS[address] = sanitizedKey;
+                // Re-encrypt the wallet under the current session key
+                persistWallet();
+            }
         }
     }
     return address;
@@ -1212,17 +1389,39 @@ function checkBtcpayAuth(){
     // If Auto-BTCpay is enabled, make sure we have unlocked wallet available.
     // Only a wallet the user unlocked is stashed silently; a seed that is in
     // session for a payment in flight is not the user's consent.
-    var a = ss.getItem('btcpayWallet'),
-        b = isWalletUnlocked() ? ss.getItem('wallet') : null;
-    if(enabled && a==null){
-        if(b){
-            ss.setItem('btcpayWallet',b);
-            // Stash imported keys with the seed (see the enable dialog).
-            ss.setItem('btcpayKeys', JSON.stringify(FW.WALLET_KEYS));
-        } else {
+    if(enabled && !hasBtcpayKeys()){
+        if(isWalletUnlocked())
+            keepKeysForBtcpay();
+        else
             dialogEnableBtcpay();
-        }
     }
+}
+
+// Whether keys are being kept for Auto-BTCpay.
+function hasBtcpayKeys(){
+    return WalletHost.active ? WalletHost.session.autopay : ss.getItem('btcpayWallet')!==null;
+}
+
+// Keep the unlocked wallet's seed and imported keys available to Auto-BTCpay
+// after a lock: imported-address orders need their own keys, and HD addresses
+// re-derive from the seed. The page keeps a copy in session storage; under the
+// shell the copy stays in the shell.
+function keepKeysForBtcpay(){
+    if(WalletHost.active){
+        WalletHost.setAutopay(true);
+        return;
+    }
+    ss.setItem('btcpayWallet', ss.getItem('wallet'));
+    ss.setItem('btcpayKeys', JSON.stringify(FW.WALLET_KEYS));
+}
+
+// What Auto-BTCpay can sign with: [the unlocked wallet, the copy kept for it],
+// each null when absent. Under the shell neither is in the page, so each is
+// true or null.
+function btcpaySeeds(){
+    if(WalletHost.active)
+        return [WalletHost.session.unlocked ? true : null, WalletHost.session.autopay ? true : null];
+    return [ss.getItem('wallet'), ss.getItem('btcpayWallet')];
 }
 
 // Turn Auto-BTCpay off for every monitored order and drop the session stash
@@ -1238,6 +1437,8 @@ function disableBtcpayAutopay(){
     ls.setItem('btcpayOrders', JSON.stringify(FW.BTCPAY_ORDERS));
     ss.removeItem('btcpayWallet');
     ss.removeItem('btcpayKeys');
+    if(WalletHost.active)
+        WalletHost.setAutopay(false);
 }
 
 // Check the status of any btcpay transactions
@@ -1390,8 +1591,9 @@ function processBtcpayQueue(){
     cleanupBtcpay();
     // Set placeholder to hold data on first manual btcpay tx 
     var data = false,
-        a    = ss.getItem('wallet'),
-        b    = ss.getItem('btcpayWallet');
+        seeds = btcpaySeeds(),
+        a    = seeds[0],
+        b    = seeds[1];
     // Loop through queue and process any valid order matches
     $.each(['mainnet','testnet'], function(ndx, network){
         $.each(FW.BTCPAY_QUEUE[network], function(idx, o){
@@ -1423,8 +1625,9 @@ function processBtcpayQueue(){
 // Handle automatically generating/signing/broadcasting a BTCpay transaction 
 function autoBtcpay(network, o){
     // console.log('autoBtcpay network, o=', network, o);
-    var a       = ss.getItem('wallet'),
-        b       = ss.getItem('btcpayWallet'),
+    var seeds   = btcpaySeeds(),
+        a       = seeds[0],
+        b       = seeds[1],
         c       = false, // Flag to indicate if we should delete wallet after tx
         id      = o.tx0_hash + '_' + o.tx1_hash,
         fee     = FW.NETWORK_INFO.fee_info.optimal, // Use high priority fee for order matches
@@ -1433,7 +1636,8 @@ function autoBtcpay(network, o){
     if(!(a||b) || !FreeWalletDex.claimBtcpay(FW.BTCPAY_INFLIGHT, network, o))
         return;
     // Check status of the wallet and hot-swap wallet into place if needed
-    if(a==null){
+    // (under the shell the kept copy is used where it is)
+    if(a==null && !WalletHost.active){
         // If no wallet/btcpayWallet is found, bail out
         if(b==null){
             return;
@@ -2026,10 +2230,17 @@ function getPublicKey(network, address){
 
 // Get private key for a given network and address
 function getPrivateKey(network, address, prepend=false){
+    var prependStr = 'p2wpkh:',
+        priv   = false;
+    // Under the shell the key is on loan from it (see withAddressKey)
+    if(WalletHost.active){
+        priv = WalletHost.key(address);
+        if(priv && prepend && isBech32(address) && !FWTaproot.isTaprootAddress(address))
+            priv = prependStr + priv;
+        return priv;
+    }
     var wallet = getWallet(),
-        net    = (network=='testnet') ? 'testnet' : 'livenet',
-        priv   = false,
-        prependStr = 'p2wpkh:';
+        net    = (network=='testnet') ? 'testnet' : 'livenet';
     // Check any we have a match in imported addresses
     if(FW.WALLET_KEYS[address]){
         priv = FW.WALLET_KEYS[address];
@@ -3919,6 +4130,17 @@ function isMultiSendSupported(address){
 
 // Handle signing a transaction based on what type of address it is
 function signTransaction(network, source, destination, unsignedTx, callback){
+    if(isHardwareWallet(source)){
+        signTransactionNow(network, source, destination, unsignedTx, callback);
+        return;
+    }
+    withAddressKey((network=='testnet') ? 'testnet' : 'mainnet', source, function(){
+        signTransactionNow(network, source, destination, unsignedTx, callback);
+    });
+}
+
+// signTransaction, where the key of the source address can be read
+function signTransactionNow(network, source, destination, unsignedTx, callback){
     // Check if this transaction should include a donation
     unsignedTx = checkDonate(network, source, destination, unsignedTx);
     if(isHardwareWallet(source)){
@@ -4140,6 +4362,7 @@ function cpTaprootEnvelope(network, source, o, callback){
             cbError(false, 'Error signing transaction!', cb);
             return;
         }
+        withAddressKey(net, source, function(){
         var reveal = false;
         try {
             var wif = new CWPrivateKey(getPrivateKey(net, source)).getWIF();
@@ -4186,6 +4409,7 @@ function cpTaprootEnvelope(network, source, o, callback){
                         cb();
                 }
             });
+        });
         });
     });
 }
@@ -4270,6 +4494,13 @@ setInterval(retryTaprootReveals, 180000);
 
 // Handle signing a transaction based on what type of address it is
 function signP2SHTransaction(network, source, destination, unsignedTx, callback){
+    withAddressKey((network=='testnet') ? 'testnet' : 'mainnet', source, function(){
+        signP2SHTransactionNow(network, source, destination, unsignedTx, callback);
+    });
+}
+
+// signP2SHTransaction, where the key of the source address can be read
+function signP2SHTransactionNow(network, source, destination, unsignedTx, callback){
     var net        = (network=='testnet') ? 'testnet' : 'mainnet', 
         netName    = (network=='testnet') ? 'testnet' : 'bitcoin', // bitcoinjs-lib
         network    = bitcoinjs.networks[netName],
@@ -4553,6 +4784,13 @@ function dialogViewPrivateKey(address){
         dialogMessage('Wallet Locked!', 'You will need to unlock your wallet before you can view the private key', true);
         return;
     }
+    withAddressKey((FW.WALLET_NETWORK==2) ? 'testnet' : 'mainnet', address, function(){
+        showPrivateKey(address);
+    });
+}
+
+// The private key dialog itself. The key is read while this runs.
+function showPrivateKey(address){
     BootstrapDialog.show({
         type: 'type-default',
         cssClass: 'dialog-view-privkey',
@@ -4647,7 +4885,7 @@ function dialogNewWalletPassword( callback ){
                 } else {
                     dialog.close();
                     if(typeof callback=='function')
-                        withWalletKeys([[pass, true, null]], function(){ callback(pass); });
+                        callback(pass);
                 }
             }
         }]
@@ -4691,19 +4929,7 @@ function dialogMigrate( callback ){
             action: function(dialog){
                 var pass = $('[name="wallet_password"]').val(),
                     err  = false, ok = false;
-                withWalletKeys([[pass, true, null]], function(){
-                if(wasEncrypted){
-                    // Existing password: verified inside migrateWalletToV2.
-                    ok = migrateWalletToV2(pass, null);
-                    if(!ok) err = 'Invalid password';
-                } else {
-                    // New password: the requirements for any password being set.
-                    err = validateNewWalletPassword(pass, $('[name="wallet_confirm_password"]').val());
-                    if(!err){
-                        ok = migrateWalletToV2(null, pass);
-                        if(!ok) err = 'Could not upgrade the wallet';
-                    }
-                }
+                var finish = function(){
                 if(err){
                     dialogMessage(null, err, true);
                 } else if(ok){
@@ -4728,7 +4954,32 @@ function dialogMigrate( callback ){
                     }
                     if(typeof callback=='function') callback();
                 }
-                });
+                };
+                // A new password must meet the requirements for any password
+                // being set; an existing one is verified inside migrateWalletToV2.
+                if(!wasEncrypted)
+                    err = validateNewWalletPassword(pass, $('[name="wallet_confirm_password"]').val());
+                if(err){
+                    finish();
+                    return;
+                }
+                var failed = wasEncrypted ? 'Invalid password' : 'Could not upgrade the wallet',
+                    migrate = function(rebuild){
+                        return wasEncrypted ? migrateWalletToV2(pass, null, rebuild) : migrateWalletToV2(null, pass, rebuild);
+                    };
+                if(WalletHost.active){
+                    WalletHost.once(function(){
+                        return Promise.resolve(migrate(rebuildVaultFromV1Host)).then(function(migrated){
+                            ok = !!migrated;
+                            if(!ok) err = failed;
+                            finish();
+                        });
+                    });
+                    return;
+                }
+                ok = migrate();
+                if(!ok) err = failed;
+                finish();
             }
         }]
     });
@@ -4779,58 +5030,24 @@ function dialogPassword( enable, callback, onCancel ){
             cssClass: 'btn-success', 
             hotkey: 13,
             action: function(dialog){
-                var pass = $('[name="wallet_password"]').val(),
-                    err  = false;
-                // Unlocking may also re-key the vault (an upgrade, or a rebuild
-                // from the legacy copy), so a new salt is prepared with it.
-                var requests = enable ? [[$('[name="wallet_current_password"]').val(), false], [pass, true, null]] : [[pass, true]];
-                withWalletKeys(requests, function(){
-                if(enable){
-                    // Change: the current password must verify (an open session
-                    // alone is not proof of it), the new one must meet the
-                    // new-password rules, then the vault is re-derived and
-                    // re-encrypted under it.
-                    if(!isValidWalletPassword($('[name="wallet_current_password"]').val()))
-                        err = 'Current password is not correct';
-                    if(!err)
-                        err = validateNewWalletPassword(pass, $('[name="wallet_confirm_password"]').val());
-                    if(!err && !changeWalletPassword(pass))
-                        err = 'The wallet password could not be changed';
-                    if(!err){
+                var pass    = $('[name="wallet_password"]').val(),
+                    current = enable ? $('[name="wallet_current_password"]').val() : null,
+                    confirm = $('[name="wallet_confirm_password"]').val(),
+                    unreadable    = 'The stored wallet record is damaged and could not be read. Nothing was changed; restore the wallet from its passphrase.',
+                    undecryptable = 'The password is correct but the stored wallet could not be decrypted. The wallet stays locked and nothing was changed. If this happens again, restore the wallet from its passphrase.';
+                // Show the outcome. err is the message to show, or false.
+                var finish = function(err, rebuilt){
+                    if(err){
+                        dialogMessage(null, err, true);
+                        return;
+                    }
+                    if(enable){
                         updateWalletOptions();
                         dialog.close();
                         dialogMessage('<i class="fa fa-lg fa-fw fa-lock"></i> Wallet password changed', 'Your wallet password has been changed and your wallet re-encrypted.');
-                    }
-                } else {
-                    // Unlock: the stored KDF verifier is the only check applied
-                    // to an existing password; on success it returns the derived
-                    // key to decrypt with. A verified password whose vault still
-                    // fails to decrypt leaves the wallet locked and untouched.
-                    // A vault that cannot be read or decrypted is rebuilt from
-                    // the legacy blobs when migration left them on disk and the
-                    // password is proven (recoverVaultFromV1Backup).
-                    var key = isValidWalletPassword(pass),
-                        rebuilt = false;
-                    if(!key){
-                        if(readVault()===null){
-                            rebuilt = recoverVaultFromV1Backup(pass, false);
-                            if(!rebuilt)
-                                err = 'The stored wallet record is damaged and could not be read. Nothing was changed; restore the wallet from its passphrase.';
-                        } else {
-                            err = 'Invalid password';
-                        }
-                    } else if(!decryptWallet(key)){
-                        rebuilt = recoverVaultFromV1Backup(pass, true);
-                        if(!rebuilt)
-                            err = 'The password is correct but the stored wallet could not be decrypted. The wallet stays locked and nothing was changed. If this happens again, restore the wallet from its passphrase.';
-                    }
-                    if(!err){
+                    } else {
                         dialog.close();
                         FW.WALLET_LAST_UNLOCKED = Date.now();
-                        // A vault stored at a lower round count is re-keyed now
-                        // that its password is proven.
-                        if(!rebuilt)
-                            upgradeWalletKdf(pass);
                         if(rebuilt){
                             dialogMessage('<i class="fa fa-lg fa-fw fa-unlock"></i> Wallet unlocked',
                                 'The stored wallet was damaged and has been rebuilt from the copy kept from before the encryption upgrade. Your wallet is now unlocked and available for use.');
@@ -4839,14 +5056,58 @@ function dialogPassword( enable, callback, onCancel ){
                         }
                         updateWalletOptions();
                     }
-                }
-                if(err){
-                    dialogMessage(null, err, true);
-                } else if(typeof callback=='function'){
                     // The callback runs only once the password action succeeded.
-                    callback();
+                    if(typeof callback=='function')
+                        callback();
+                };
+                // Under the shell the record is opened and written outside the page.
+                if(WalletHost.active){
+                    WalletHost.once(function(){
+                        var work = enable ? hostChangeWalletPassword(current, pass, confirm) : hostUnlockWallet(pass, unreadable, undecryptable);
+                        return work.then(function(r){ finish(r.err, r.rebuilt); });
+                    });
+                    return;
                 }
-                });
+                var err = false, rebuilt = false;
+                if(enable){
+                    // Change: the current password must verify (an open session
+                    // alone is not proof of it), the new one must meet the
+                    // new-password rules, then the vault is re-derived and
+                    // re-encrypted under it.
+                    if(!isValidWalletPassword(current))
+                        err = 'Current password is not correct';
+                    if(!err)
+                        err = validateNewWalletPassword(pass, confirm);
+                    if(!err && !changeWalletPassword(pass))
+                        err = 'The wallet password could not be changed';
+                } else {
+                    // Unlock: the stored KDF verifier is the only check applied
+                    // to an existing password; on success it returns the derived
+                    // key to decrypt with. A verified password whose vault still
+                    // fails to decrypt leaves the wallet locked and untouched.
+                    // A vault that cannot be read or decrypted is rebuilt from
+                    // the legacy blobs when migration left them on disk and the
+                    // password is proven (recoverVaultFromV1Backup).
+                    var key = isValidWalletPassword(pass);
+                    if(!key){
+                        if(readVault()===null){
+                            rebuilt = recoverVaultFromV1Backup(pass, false);
+                            if(!rebuilt)
+                                err = unreadable;
+                        } else {
+                            err = 'Invalid password';
+                        }
+                    } else if(!decryptWallet(key)){
+                        rebuilt = recoverVaultFromV1Backup(pass, true);
+                        if(!rebuilt)
+                            err = undecryptable;
+                    }
+                    // A vault stored at a lower round count is re-keyed now
+                    // that its password is proven.
+                    if(!err && !rebuilt)
+                        upgradeWalletKdf(pass);
+                }
+                finish(err, rebuilt);
             }
         }]
     });    
@@ -4864,6 +5125,11 @@ function dialogPassphrase(){
     // The seed is shown in cleartext: gated here as well as at the caller.
     if(dialogCheckLocked('view your wallet passphrase'))
         return;
+    withWalletSeed(showWalletPassphrase);
+}
+
+// The passphrase dialog itself. The passphrase is read while this runs.
+function showWalletPassphrase(){
     BootstrapDialog.show({
         type: 'type-default',
         cssClass: 'dialog-view-passphrase',
@@ -5435,27 +5701,30 @@ function dialogEnableBtcpay(){
             hotkey: 13,
             action: function(dialog){
                 var pass = $('[name="wallet_password"]').val(),
-                    err  = false;
-                withWalletKeys([[pass, false]], function(){
-                // An existing password: the stored KDF verifier is the only check.
-                var key = isValidWalletPassword(pass);
-                if(!key){
-                    err = 'Invalid password';
-                } else if(!decryptWallet(key)){
-                    err = 'The password is correct but the stored wallet could not be decrypted. Auto-BTCpay was not enabled. If this happens again, restore the wallet from its passphrase.';
-                } else {
-                    // Stash the seed and the imported private keys for auto-pay,
-                    // then re-lock. Imported-address orders need their own keys;
-                    // HD addresses re-derive from the seed.
-                    ss.setItem('btcpayWallet', ss.getItem('wallet'));
-                    ss.setItem('btcpayKeys', JSON.stringify(FW.WALLET_KEYS));
+                    undecryptable = 'The password is correct but the stored wallet could not be decrypted. Auto-BTCpay was not enabled. If this happens again, restore the wallet from its passphrase.';
+                // err is the message to show, or false once the wallet is open.
+                var finish = function(err){
+                    if(err){
+                        dialogMessage(null, err, true);
+                        return;
+                    }
+                    // Keep the keys for auto-pay, then re-lock.
+                    keepKeysForBtcpay();
                     lockWallet();
                     dialog.close();
                     dialogMessage('<i class="fa fa-lg fa-fw fa-unlock"></i> Auto-BTCpay Enabled', 'Auto-BTCpay is now enabled and any order matches for BTC will be automatically paid');
+                };
+                if(WalletHost.active){
+                    WalletHost.once(function(){
+                        return hostOpenWallet(pass).then(function(reason){
+                            finish(!reason ? false : (reason=='damaged' ? undecryptable : 'Invalid password'));
+                        });
+                    });
+                    return;
                 }
-                if(err)
-                    dialogMessage(null, err, true);
-                });
+                // An existing password: the stored KDF verifier is the only check.
+                var key = isValidWalletPassword(pass);
+                finish(!key ? 'Invalid password' : (decryptWallet(key) ? false : undecryptable));
             }
         }]
     });  
@@ -5879,8 +6148,9 @@ function processURIData(data){
                 if(o.callback){
                     // Use given address or default to current address
                     var addr = (o.address) ? o.address : FW.WALLET_ADDRESS,
-                        host = getUrlHostname(o.callback),
-                        key  = getPrivateKey(FW.WALLET_NETWORK, addr);
+                        host = getUrlHostname(o.callback);
+                    withAddressKey(FW.WALLET_NETWORK, addr, function(){
+                    var key = getPrivateKey(FW.WALLET_NETWORK, addr);
                     // Only proceed if we were able to get the key for the address
                     if(key){
                         var sig = signMessage(FW.WALLET_NETWORK, addr, o.message);
@@ -5898,6 +6168,7 @@ function processURIData(data){
                         finishURIAction();
                         dialogMessage('Error','Unable to sign message with given address!', true);
                     }
+                    });
                 } else {
                     // Show 'Send' tool and pass forward scanned 
                     FW.DIALOG_DATA = {

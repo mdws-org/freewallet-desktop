@@ -289,13 +289,11 @@ function dialogConfirmReplaceWallet(entries){
                     $('#dialog-import-confirm').effect('shake', { times: 3, direction: 'up' }, 1000);
                     return;
                 }
-                withWalletKeys([[$('[name="current_wallet_password"]').val(), false]], function(){
-                if(!isValidWalletPassword($('[name="current_wallet_password"]').val())){
+                checkWalletPassword($('[name="current_wallet_password"]').val(), function(){
+                    dialog.close();
+                    importBackupEntries(entries);
+                }, function(){
                     backupError('The current wallet password is not correct.');
-                    return;
-                }
-                dialog.close();
-                importBackupEntries(entries);
                 });
             }
         }]
@@ -315,6 +313,11 @@ function importBackupEntries(entries){
     FW.WALLET_ENCKEY = null;
     FW.WALLET_KEYS = {};
     dialogMessage('<i class="fa fa-lg fa-fw fa-upload"></i> Backup imported', 'The wallet from the backup is now on this device. FreeWallet will reload; unlock it with its wallet password.', false, false, function(){
-        window.location.reload();
+        // The shell drops the old wallet's keys before the page starts again.
+        var reload = function(){ window.location.reload(); };
+        if(WalletHost.active)
+            WalletHost.reset().then(reload, reload);
+        else
+            reload();
     });
 }

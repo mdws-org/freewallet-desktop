@@ -5,7 +5,8 @@
 //! and answers with what the page needs to show addresses: the public key and
 //! chain code of the account node, and the addresses of the imported keys. The
 //! page gets back a record only when one has to be stored: after a create, a
-//! password change, a key import, or a re-key at a higher round count.
+//! password change, a key import or removal, or a re-key at a higher round
+//! count.
 //!
 //! `vault_reveal_seed` and `vault_reveal_key` hand a secret to the page. The
 //! page still signs and still shows the passphrase and private keys, so it
@@ -47,6 +48,8 @@ pub struct Opened {
     imported: Vec<String>,
     /// A record to store in place of the one sent, when this call wrote one.
     record: Option<String>,
+    /// Whether Auto-BTCpay is on for this wallet.
+    autopay: bool,
 }
 
 #[derive(Serialize)]
@@ -94,7 +97,8 @@ impl Wallet {
             (opened.descriptor, opened.keys, None)
         };
         self.with(|session| {
-            let autopay = session.as_ref().is_some_and(|s| s.autopay);
+            // Auto-BTCpay stays on across an unlock of the same wallet only.
+            let autopay = session.as_ref().is_some_and(|s| s.autopay && s.seed_hex.as_str() == opened.seed_hex.as_str());
             *session = Some(Session {
                 descriptor,
                 keys,
@@ -103,44 +107,59 @@ impl Wallet {
                 unlocked: true,
                 autopay,
             });
-            Ok(Opened { account, imported, record: new_record })
+            Ok(Opened { account, imported, record: new_record, autopay })
         })
     }
 
-    /// Make a new wallet from a seed and a password, and open it.
-    pub fn create(&self, password: &str, seed_hex: &str) -> Result<Opened, String> {
-        if password.is_empty() || !vault::valid_seed(seed_hex) {
+    /// Make a wallet record from a seed and a password, and open it. A wallet
+    /// carried over from the legacy storage format brings its imported keys.
+    pub fn create(&self, password: &str, seed_hex: &str, imported_json: Option<&str>) -> Result<Opened, String> {
+        let imported_json = Zeroizing::new(imported_json.unwrap_or("{}").to_string());
+        if password.is_empty() || !vault::valid_seed(seed_hex) || !vault::valid_imported(&imported_json) {
             return Err("malformed".to_string());
         }
-        let seed_hex = Zeroizing::new(seed_hex.to_ascii_lowercase());
+        let seed_hex = Zeroizing::new(seed_hex.to_string());
         let account = account_of(&seed_hex)?;
+        let imported = imported_map(&imported_json).into_keys().collect();
         let (descriptor, keys) = vault::new_keys(password, vault::DEFAULT_ITERATIONS).map_err(reason)?;
-        let record = vault::seal_with(&descriptor, &keys, &seed_hex, "{}").map_err(reason)?;
+        let record = vault::seal_with(&descriptor, &keys, &seed_hex, &imported_json).map_err(reason)?;
         self.with(|session| {
-            *session = Some(Session {
-                descriptor,
-                keys,
-                seed_hex,
-                imported_json: Zeroizing::new("{}".to_string()),
-                unlocked: true,
-                autopay: false,
-            });
-            Ok(Opened { account, imported: Vec::new(), record: Some(record) })
+            *session = Some(Session { descriptor, keys, seed_hex, imported_json, unlocked: true, autopay: false });
+            Ok(Opened { account, imported, record: Some(record), autopay: false })
         })
     }
 
-    /// Re-write the open wallet under a new password. The caller has verified
-    /// the current one by opening the wallet with it.
-    pub fn set_password(&self, new_password: &str) -> Result<String, String> {
+    /// Re-write the wallet under a new password and return the new record.
+    /// The wallet must be unlocked, and the current password must open the
+    /// stored record: an open session alone is not proof of it.
+    pub fn set_password(&self, current_password: &str, new_password: &str, record: &str) -> Result<String, String> {
         if new_password.is_empty() {
             return Err("malformed".to_string());
         }
+        self.status().and_then(|s| if s.unlocked { Ok(()) } else { Err("locked".to_string()) })?;
+        let opened = vault::open(record, current_password).map_err(reason)?;
+        let (descriptor, keys) = vault::new_keys(new_password, vault::DEFAULT_ITERATIONS).map_err(reason)?;
+        let written = vault::seal_with(&descriptor, &keys, &opened.seed_hex, &opened.imported_json).map_err(reason)?;
         self.with(|session| {
             let s = session.as_mut().filter(|s| s.unlocked).ok_or("locked")?;
-            let (descriptor, keys) = vault::new_keys(new_password, vault::DEFAULT_ITERATIONS).map_err(reason)?;
-            let record = vault::seal_with(&descriptor, &keys, &s.seed_hex, &s.imported_json).map_err(reason)?;
             s.descriptor = descriptor;
             s.keys = keys;
+            s.seed_hex = opened.seed_hex;
+            s.imported_json = opened.imported_json;
+            Ok(written)
+        })
+    }
+
+    /// Change the imported keys of the unlocked wallet and return the record
+    /// that holds the result.
+    fn rewrite_imported(&self, change: impl FnOnce(&mut BTreeMap<String, String>)) -> Result<String, String> {
+        self.with(|session| {
+            let s = session.as_mut().filter(|s| s.unlocked).ok_or("locked")?;
+            let mut map = imported_map(&s.imported_json);
+            change(&mut map);
+            let json = Zeroizing::new(serde_json::to_string(&map).map_err(|_| "malformed")?);
+            let record = vault::seal_with(&s.descriptor, &s.keys, &s.seed_hex, &json).map_err(reason)?;
+            s.imported_json = json;
             Ok(record)
         })
     }
@@ -150,14 +169,15 @@ impl Wallet {
         if address.is_empty() || wif.is_empty() {
             return Err("malformed".to_string());
         }
-        self.with(|session| {
-            let s = session.as_mut().filter(|s| s.unlocked).ok_or("locked")?;
-            let mut map = imported_map(&s.imported_json);
+        self.rewrite_imported(|map| {
             map.insert(address.to_string(), wif.to_string());
-            let json = Zeroizing::new(serde_json::to_string(&map).map_err(|_| "malformed")?);
-            let record = vault::seal_with(&s.descriptor, &s.keys, &s.seed_hex, &json).map_err(reason)?;
-            s.imported_json = json;
-            Ok(record)
+        })
+    }
+
+    /// Drop the imported key of an address and return the record without it.
+    pub fn remove_key(&self, address: &str) -> Result<String, String> {
+        self.rewrite_imported(|map| {
+            map.remove(address);
         })
     }
 
@@ -221,19 +241,30 @@ pub fn vault_open(wallet: State<'_, Wallet>, password: String, record: String) -
     wallet.open(&password, &record)
 }
 
+/// Whether a password opens a record. The open wallet, if any, is untouched.
 #[tauri::command(async)]
-pub fn vault_create(wallet: State<'_, Wallet>, password: String, seed_hex: String) -> Result<Opened, String> {
-    wallet.create(&password, &seed_hex)
+pub fn vault_check_password(password: String, record: String) -> bool {
+    vault::open(&record, &password).is_ok()
 }
 
 #[tauri::command(async)]
-pub fn vault_set_password(wallet: State<'_, Wallet>, new_password: String) -> Result<String, String> {
-    wallet.set_password(&new_password)
+pub fn vault_create(wallet: State<'_, Wallet>, password: String, seed_hex: String, imported_json: Option<String>) -> Result<Opened, String> {
+    wallet.create(&password, &seed_hex, imported_json.as_deref())
+}
+
+#[tauri::command(async)]
+pub fn vault_set_password(wallet: State<'_, Wallet>, current_password: String, new_password: String, record: String) -> Result<String, String> {
+    wallet.set_password(&current_password, &new_password, &record)
 }
 
 #[tauri::command(async)]
 pub fn vault_import_key(wallet: State<'_, Wallet>, address: String, wif: String) -> Result<String, String> {
     wallet.import_key(&address, &wif)
+}
+
+#[tauri::command(async)]
+pub fn vault_remove_key(wallet: State<'_, Wallet>, address: String) -> Result<String, String> {
+    wallet.remove_key(&address)
 }
 
 #[tauri::command(async)]
@@ -331,17 +362,20 @@ mod tests {
         let wallet_vector = &v["wallets"][2];
         let seed = text(wallet_vector, "seed");
         let wallet = Wallet::default();
-        assert!(wallet.create("", seed).is_err());
-        assert!(wallet.create("a password 12", "zz").is_err());
+        assert!(wallet.create("", seed, None).is_err());
+        assert!(wallet.create("a password 12", "zz", None).is_err());
+        assert!(wallet.create("a password 12", seed, Some("[]")).is_err());
 
-        let created = wallet.create("a password 12", seed).unwrap();
+        let created = wallet.create("a password 12", seed, None).unwrap();
         assert_eq!(created.account.public_key, text(wallet_vector, "account_pubkey"));
         let record = created.record.unwrap();
         assert_eq!(stored_iter(&record), 600_000);
 
-        let changed = wallet.set_password("another password 34").unwrap();
+        // The current password must open the stored record.
+        assert_eq!(wallet.set_password("not the password", "another password 34", &record).err().as_deref(), Some("wrong-password"));
+        let changed = wallet.set_password("a password 12", "another password 34", &record).unwrap();
         assert_eq!(Wallet::default().open("a password 12", &changed).err().as_deref(), Some("wrong-password"));
-        assert_eq!(Wallet::default().open("a password 12", &record).err(), None, "the first record still opens with the first password");
+        assert!(Wallet::default().open("a password 12", &record).is_ok(), "the first record still opens with the first password");
 
         let with_key = wallet.import_key("1ExampleAddress", "an imported key").unwrap();
         let check = Wallet::default();
@@ -349,6 +383,20 @@ mod tests {
         assert_eq!(opened.imported, vec!["1ExampleAddress".to_string()]);
         assert_eq!(check.reveal_seed().unwrap(), seed);
         assert_eq!(check.reveal_key(false, None, Some("1ExampleAddress")).unwrap(), "an imported key");
+
+        // Removing the key gives a record without it; the seed is untouched.
+        let without = wallet.remove_key("1ExampleAddress").unwrap();
+        let check = Wallet::default();
+        assert!(check.open("another password 34", &without).unwrap().imported.is_empty());
+        assert_eq!(check.reveal_seed().unwrap(), seed);
+
+        // A wallet carried over from the legacy format brings its keys.
+        let carried = Wallet::default();
+        let opened = carried.create("a password 12", seed, Some(r#"{"1Carried":"a carried key"}"#)).unwrap();
+        assert_eq!(opened.imported, vec!["1Carried".to_string()]);
+        let check = Wallet::default();
+        check.open("a password 12", &opened.record.unwrap()).unwrap();
+        assert_eq!(check.reveal_key(false, None, Some("1Carried")).unwrap(), "a carried key");
     }
 
     #[test]
@@ -357,32 +405,60 @@ mod tests {
         let seed = text(&v["wallets"][4], "seed");
         let wallet = Wallet::default();
         assert_eq!(wallet.reveal_seed().err().as_deref(), Some("locked"));
-        assert_eq!(wallet.set_password("x").err().as_deref(), Some("locked"));
+        assert_eq!(wallet.set_password("a password 12", "x", "{}").err().as_deref(), Some("locked"));
         assert_eq!(wallet.set_autopay(true).err().as_deref(), Some("locked"));
 
-        wallet.create("a password 12", seed).unwrap();
+        wallet.create("a password 12", seed, None).unwrap();
         wallet.lock().unwrap();
         assert!(!wallet.status().unwrap().unlocked);
         assert_eq!(wallet.reveal_seed().err().as_deref(), Some("locked"));
         assert_eq!(wallet.reveal_key(false, Some(0), None).err().as_deref(), Some("locked"));
         assert_eq!(wallet.import_key("a", "b").err().as_deref(), Some("locked"));
+        assert_eq!(wallet.remove_key("a").err().as_deref(), Some("locked"));
 
         // Auto-BTCpay: keys for signing stay after a lock, the seed does not come out.
-        let record = wallet.create("a password 12", seed).unwrap().record.unwrap();
+        let record = wallet.create("a password 12", seed, None).unwrap().record.unwrap();
         wallet.set_autopay(true).unwrap();
         wallet.lock().unwrap();
         let status = wallet.status().unwrap();
         assert!(!status.unlocked && status.autopay);
         assert!(wallet.reveal_key(false, Some(0), None).is_ok());
         assert_eq!(wallet.reveal_seed().err().as_deref(), Some("locked"));
-        assert_eq!(wallet.set_password("x").err().as_deref(), Some("locked"));
+        assert_eq!(wallet.set_password("a password 12", "x", &record).err().as_deref(), Some("locked"));
 
         // Unlocking again keeps Auto-BTCpay on; turning it off while locked drops the keys.
-        wallet.open("a password 12", &record).unwrap();
+        assert!(wallet.open("a password 12", &record).unwrap().autopay);
         assert!(wallet.status().unwrap().autopay);
         wallet.lock().unwrap();
         wallet.set_autopay(false).unwrap();
         assert_eq!(wallet.reveal_key(false, Some(0), None).err().as_deref(), Some("locked"));
         assert!(!wallet.status().unwrap().autopay);
+
+        // Auto-BTCpay does not carry over to a different wallet.
+        wallet.open("a password 12", &record).unwrap();
+        wallet.set_autopay(true).unwrap();
+        wallet.lock().unwrap();
+        let other = Wallet::default().create("a password 12", text(&v["wallets"][5], "seed"), None).unwrap().record.unwrap();
+        assert!(!wallet.open("a password 12", &other).unwrap().autopay);
+        assert!(!wallet.status().unwrap().autopay);
+    }
+
+    // Writes the records test/wallet-host-records.test.cjs opens with
+    // the page's own code. Run by hand when the stored format is touched:
+    // cargo test --features test-hooks write_records_for_the_page -- --ignored
+    #[test]
+    #[ignore]
+    fn write_records_for_the_page() {
+        let v = vectors();
+        let mut out = Vec::new();
+        for (i, password) in ["a password 12", "pässwörd ünïcode 34"].iter().enumerate() {
+            let seed = text(&v["wallets"][i], "seed");
+            let wallet = Wallet::default();
+            wallet.create(password, seed, None).unwrap();
+            let record = wallet.import_key("1ExampleAddress", "an imported key").unwrap();
+            out.push(serde_json::json!({ "password": password, "seed": seed, "keys_json": r#"{"1ExampleAddress":"an imported key"}"#, "record": record }));
+        }
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/data/rust-written-vaults.json");
+        std::fs::write(path, serde_json::to_string_pretty(&out).unwrap() + "\n").unwrap();
     }
 }

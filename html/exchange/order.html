@@ -223,10 +223,8 @@ $(document).ready(function(){
                         // An auto-pay order needs the seed and the imported keys
                         // available after the wallet locks; the user agreed to
                         // that above. A manually paid order needs nothing stashed.
-                        if(autopay==1 && ss.getItem('btcpayWallet')==null){
-                            ss.setItem('btcpayWallet', ss.getItem('wallet'));
-                            ss.setItem('btcpayKeys', JSON.stringify(FW.WALLET_KEYS));
-                        }
+                        if(autopay==1 && !hasBtcpayKeys())
+                            keepKeysForBtcpay();
                     }
                 }
             }

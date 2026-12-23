@@ -94,15 +94,61 @@ function actions(src) {
     return out;
 }
 
-test('every dialog button that checks or sets a password asks for its keys first', () => {
-    const uses = /isValidWalletPassword\(|changeWalletPassword\(|migrateWalletToV2\(|WalletBackup\.(?:create|open)\(|callback\(pass\)/;
-    const found = actions(app).concat(actions(backupUi)).filter((body) => uses.test(body));
-    // New wallet password, migration, unlock or change, Auto-BTCpay, backup export,
-    // backup import, replacing a wallet.
-    assert.equal(found.length, 7);
+test('the backup dialogs ask the shell for their backup keys before their password code runs', () => {
+    const uses = /WalletBackup\.(?:create|open)\(/;
+    const found = actions(backupUi).filter((body) => uses.test(body));
+    // Backup export and backup import.
+    assert.equal(found.length, 2);
     for (const body of found) {
         const asks = body.indexOf('withWalletKeys(');
         assert.notEqual(asks, -1, 'no withWalletKeys in: ' + body.slice(0, 200));
         assert.ok(asks < body.search(uses), 'password code runs before the keys are asked for: ' + body.slice(0, 200));
+    }
+});
+
+// The page's own password code derives the record's keys and decrypts the
+// wallet into the page. Under the shell none of it may run: each button hands
+// the password to the shell and returns before reaching it.
+test('under the shell every wallet password button leaves before the page password code', () => {
+    const pageCode = /isValidWalletPassword\(|changeWalletPassword\(|decryptWallet\(|upgradeWalletKdf\(|ok = migrate\(\)/;
+    const found = actions(app).filter((body) => pageCode.test(body));
+    // Migration, unlock or change, Auto-BTCpay.
+    assert.equal(found.length, 3);
+    for (const body of found) {
+        const gate = body.indexOf('if(WalletHost.active){');
+        assert.notEqual(gate, -1, 'no shell branch in: ' + body.slice(0, 200));
+        const leaves = body.indexOf('return;\n                }\n', gate);
+        assert.notEqual(leaves, -1, 'the shell branch does not return: ' + body.slice(0, 200));
+        assert.ok(leaves < body.search(pageCode), 'page password code is reached under the shell: ' + body.slice(0, 200));
+        assert.ok(!pageCode.test(body.slice(gate, leaves)), 'page password code inside the shell branch');
+        // A second press while the shell is still answering does nothing.
+        assert.ok(body.slice(gate, leaves).includes('WalletHost.once('), 'the shell branch is not guarded against a second press');
+    }
+});
+
+test('replacing the wallet from a backup checks the current password through checkWalletPassword', () => {
+    const found = actions(backupUi).filter((body) => body.includes('current_wallet_password'));
+    assert.equal(found.length, 1);
+    assert.ok(found[0].includes('checkWalletPassword('));
+    assert.ok(!/isValidWalletPassword\(|withWalletKeys\(/.test(found[0]));
+});
+
+test('no page code outside the password functions reads the seed or the record keys under the shell', () => {
+    // Every function that reads ss wallet or FW.WALLET_ENCKEY / FW.WALLET_KEYS
+    // for use is either one the shell branches above never reach, or returns
+    // early under the shell.
+    const readers = ['getPrivateKey', 'walletAddressPublicKey', 'getWalletPassphrase', 'isWalletUnlocked', 'keepKeysForBtcpay', 'btcpaySeeds', 'hasBtcpayKeys'];
+    for (const name of readers) {
+        const body = appFunction(name);
+        const gate = body.indexOf('WalletHost.active');
+        assert.notEqual(gate, -1, name + ' has no shell branch');
+        const reads = body.search(/getWallet\(\)|ss\.getItem\('(?:wallet|btcpayWallet)'\)|FW\.WALLET_KEYS|FW\.WALLET_ENCKEY/);
+        assert.ok(reads === -1 || gate < reads, name + ' reads a secret before its shell branch');
+    }
+    for (const name of ['removeWalletAddress', 'addWalletPrivkey']) {
+        const body = appFunction(name);
+        const gate = body.indexOf('if(WalletHost.active){');
+        assert.notEqual(gate, -1, name + ' has no shell branch');
+        assert.ok(gate < body.indexOf('persistWallet('), name + ' writes the record itself under the shell');
     }
 });

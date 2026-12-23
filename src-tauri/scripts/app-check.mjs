@@ -42,6 +42,7 @@ import { join } from 'node:path';
 
 const WALLET_PASS = 'throwaway wallet 1';
 const BACKUP_PASS = 'throwaway backup 2';
+const SIGN_MESSAGE = 'FreeWallet app check';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // The test window is never in front, and App Nap would throttle its page timers.
@@ -69,8 +70,15 @@ const NW_EXPR = `(function(){
   var root = bc.HDPrivateKey.fromSeed(Mnemonic.fromWords(words.split(' ')).toHex(), net);
   var addrs = [0, 1, 2].map(function(i){ return bc.Address(root.derive("m/0'/0/" + i).publicKey, net).toString(); });
   var backup = WalletBackup.create(WalletBackup.collect(ls), ${JSON.stringify(BACKUP_PASS)}, { app: backupAppVersion() });
+  // What this page signs and shows for the first address, and every address it
+  // derived, for the Tauri build to match from the wallet it holds outside the page.
+  var sig = signMessage('mainnet', addrs[0], ${JSON.stringify(SIGN_MESSAGE)}).toString();
+  var wif0 = getPrivateKey('mainnet', addrs[0]);
+  var taproot = null;
+  try { addNewWalletAddress('mainnet', 'taproot'); taproot = FW.WALLET_ADDRESSES[FW.WALLET_ADDRESSES.length - 1].address; } catch (e) {}
+  var addressList = FW.WALLET_ADDRESSES.map(function(a){ return a.address; }).join(',');
   return JSON.stringify({ words: words, version: backupAppVersion(), isNwjs: is_nwjs(), addrs: addrs,
-    walletAddress: ls.getItem('walletAddress'), backup: backup });
+    walletAddress: ls.getItem('walletAddress'), backup: backup, sig: sig, wif0: wif0, taproot: taproot, addressList: addressList });
 })()`;
 
 async function nwjs(app, profile, out) {
@@ -105,13 +113,18 @@ async function nwjs(app, profile, out) {
 }
 
 // Runs in the Tauri page after each load (FW_TEST_SCRIPT). Phase 1 checks and
-// imports, then reloads the way the import dialog does; phase 2 unlocks, removes
-// the wallet and reloads; phase 3 checks that the wallet is gone.
+// imports, then reloads the way the import dialog does; phase 2 unlocks and
+// uses the wallet, removes it and reloads; phase 3 checks that the wallet is
+// gone, makes it again from its words, removes it and reloads; phase 4 checks
+// that it is gone, stores it in the legacy format, migrates it, removes it and
+// reloads; phase 5 checks that it is gone.
 function tauriScript(params) {
   return `(function (P) {
   function rep(t) { window.__TAURI_INTERNALS__.invoke('test_report', { text: String(t) }); }
   rep('load phase=' + sessionStorage.getItem('fwTestPhase'));
   ${HEARTBEAT}
+  // What the page itself holds of the wallet's secrets.
+  var held = function () { return 'seed=' + (ss.getItem('wallet') !== null) + ' key=' + (FW.WALLET_ENCKEY !== null) + ' keys=' + Object.keys(FW.WALLET_KEYS).length; };
   setTimeout(function () {
     try {
       if (!sessionStorage.getItem('fwTestPhase')) {
@@ -139,11 +152,70 @@ function tauriScript(params) {
             });
           });
         });
+      } else if (sessionStorage.getItem('fwTestPhase') === '5') {
+        sessionStorage.removeItem('fwTestPhase');
+        rep('removed legacy hasWallet=' + WalletBackup.hasWallet(ls));
+        rep('done');
+      } else if (sessionStorage.getItem('fwTestPhase') === '4') {
+        rep('removed again hasWallet=' + WalletBackup.hasWallet(ls));
+        // The same wallet as the pre-2.2 format stored it, with a password:
+        // the page decrypts it and the shell writes the record.
+        var seedHex = Mnemonic.fromWords(P.words.split(' ')).toHex();
+        ls.setItem('walletEncrypted', 1);
+        ls.setItem('wallet', CryptoJS.AES.encrypt(seedHex, P.walletPass).toString());
+        ls.setItem('walletKeys', CryptoJS.AES.encrypt('{}', P.walletPass).toString());
+        ls.setItem('walletPassword', CryptoJS.AES.encrypt(P.walletPass, P.walletPass).toString());
+        seedHex = null;
+        var gone = function () {
+          sessionStorage.setItem('fwTestPhase', '5');
+          window.__TAURI_INTERNALS__.invoke('test_report', { text: 'resetting legacy' }).then(function () {
+            resetWallet();
+            window.location.reload();
+          });
+        };
+        Promise.resolve(migrateWalletToV2(P.walletPass, null, rebuildVaultFromV1Host)).then(function (migrated) {
+          var net = require('bitcore-lib').Networks.livenet, k = walletAddressPublicKey(0, net);
+          rep('legacy migrated=' + migrated + ' unlocked=' + isWalletUnlocked() + ' addr0 same=' + (!!k && require('bitcore-lib').Address(k, net).toString() === P.addrs[0])
+            + ' iter=' + readVault().crypto.iter + ' page ' + held());
+          lockWallet();
+          hostOpenWallet(P.walletPass).then(function (reason) {
+            rep('legacy reopen open=' + (!reason && isWalletUnlocked()) + ' legacy copy gone=' + (ls.getItem('wallet') === null && ls.getItem('walletPassword') === null));
+            gone();
+          });
+        }, function (e) { rep('error legacy ' + e); gone(); });
       } else if (sessionStorage.getItem('fwTestPhase') === '3') {
         // A fresh load: nothing started before the reset is still running.
-        sessionStorage.removeItem('fwTestPhase');
         rep('removed hasWallet=' + WalletBackup.hasWallet(ls));
-        rep('done');
+        WalletHost.status().then(function (st) {
+          rep('shell after reset unlocked=' + st.unlocked + ' autopay=' + st.autopay);
+          // A new wallet from the same words: the shell makes the record, and
+          // the page derives every address from the account's public key.
+          resetWallet();
+          var again = function () {
+            sessionStorage.setItem('fwTestPhase', '4');
+            window.__TAURI_INTERNALS__.invoke('test_report', { text: 'resetting again' }).then(function () {
+              resetWallet();
+              window.location.reload();
+            });
+          };
+          createWallet(P.words, false, P.walletPass, function () {
+            var taproot = null;
+            try { addNewWalletAddress('mainnet', 'taproot'); taproot = FW.WALLET_ADDRESSES[FW.WALLET_ADDRESSES.length - 1].address; } catch (e) { rep('error taproot ' + e); }
+            var list = FW.WALLET_ADDRESSES.map(function (a) { return a.address; }).join(',');
+            var kinds = ['1', 'bc1q', 'bc1p', 'tb1q'].map(function (prefix) {
+              return FW.WALLET_ADDRESSES.filter(function (a) { return a.address.indexOf(prefix) === 0; }).length;
+            });
+            kinds.push(FW.WALLET_ADDRESSES.filter(function (a) { return /^[mn]/.test(a.address); }).length);
+            rep('created kinds legacy,segwit,taproot,testnet segwit,testnet legacy=' + kinds.join(','));
+            rep('created addresses=' + FW.WALLET_ADDRESSES.length + ' same=' + (list === P.addressList) + ' taproot same=' + (taproot === P.taproot)
+              + ' unlocked=' + isWalletUnlocked() + ' iter=' + readVault().crypto.iter + ' page ' + held());
+            // The current password as the backup dialog checks it before replacing a wallet.
+            checkWalletPassword(P.walletPass, function () {
+              checkWalletPassword('not ' + P.walletPass, function () { rep('check password right=true wrong=true'); again(); },
+                function () { rep('check password right=true wrong=false'); again(); });
+            }, function () { rep('check password right=false'); again(); });
+          });
+        });
       } else {
         // Unlock through the app's own password dialog, the way a person does,
         // counting the key derivations the page makes in JS meanwhile.
@@ -189,7 +261,7 @@ function tauriScript(params) {
               var ok = isDone();
               // A refusal leaves things as they were: that is over once the
               // derivation has ended and the page has had time to show its error.
-              var refused = !FW.DERIVING_KEYS && Date.now() - t0 > 1500;
+              var refused = !WalletHost.isBusy() && Date.now() - t0 > 1500;
               if (!ok && !refused && Date.now() - t0 < 60000) return;
               clearInterval(poll);
               var ms = Date.now() - t0;
@@ -217,57 +289,159 @@ function tauriScript(params) {
             window.location.reload();
           });
         };
-        rep('derive host=' + WalletCrypto.HOST_DERIVATION + ' default=' + WalletCrypto.PBKDF2_ITERATIONS + ' stored=' + readVault().crypto.iter);
+        var addr0 = P.addrs[0];
+        // Run next once the shell has answered everything asked of it so far.
+        var drained = function (next) { WalletHost.status().then(function () { setTimeout(next, 50); }); };
+        var until = function (cond, next) {
+          var t0 = Date.now(), i = setInterval(function () {
+            var ok = cond();
+            if (!ok && Date.now() - t0 < 15000) return;
+            clearInterval(i);
+            next(ok);
+          }, 50);
+        };
+        // Open one of the app's dialogs that shows a secret and compare what it shows.
+        var shown = function (open, selector, expected, next) {
+          open();
+          until(function () { return $(selector).length > 0; }, function () {
+            var same = $(selector).last().text() === expected;
+            closeDialogs();
+            setTimeout(function () { next(same); }, 300);
+          });
+        };
+        rep('shell host=' + WalletHost.active + ' stored=' + readVault().crypto.iter);
         unlockByDialog('not ' + P.walletPass, function (open, n) {
           rep('wrong password open=' + open + ' pure=' + n);
           unlockByDialog(P.walletPass, function (open, n, ms) {
             if (!open) { rep('error the wallet did not unlock'); finishUnlock(); return; }
-            var seed = ss.getItem('wallet'), keys = JSON.stringify(FW.WALLET_KEYS);
-            var same = function () { return ss.getItem('wallet') === seed && JSON.stringify(FW.WALLET_KEYS) === keys; };
-            rep('unlock key=' + open + ' decrypt=' + (seed !== null));
+            rep('unlock open=' + open + ' page ' + held());
             rep('unlock pure=' + n);
             rep('unlock ms=' + ms);
             rep('imported addr0=' + getWalletAddress(0) + ' selected=' + ls.getItem('walletAddress'));
-            // Put the vault back at the round count a pure-JS build writes, lock,
-            // and unlock again: the vault must come back at the default.
-            var old = WalletCrypto.makeCrypto(P.walletPass, 310000);
-            FW.WALLET_ENCKEY = old.keyset;
-            writeVault(old.descriptor);
-            lockWallet();
-            rep('downgraded iter=' + readVault().crypto.iter + ' locked=' + !isWalletUnlocked());
-            unlockByDialog(P.walletPass, function (open, n, ms) {
-              rep('upgrade open=' + open + ' iter=' + readVault().crypto.iter + ' pure=' + n + ' same=' + same());
-              rep('upgrade ms=' + ms);
-              lockWallet();
-              unlockByDialog(P.walletPass, function (open, n) {
-                rep('reopen open=' + open + ' pure=' + n + ' same=' + same());
-                // Change the password through its dialog, then open with the new one.
-                var salt = readVault().crypto.salt;
-                pressDialog(function () { dialogPassword(true); }, function () {
-                  $('[name="wallet_current_password"]').val(P.walletPass);
-                  $('[name="wallet_password"]').val(P.newPass);
-                  $('[name="wallet_confirm_password"]').val(P.newPass);
-                }, function () { return readVault().crypto.salt !== salt; }, function (changed, n) {
-                  rep('change ok=' + changed + ' iter=' + readVault().crypto.iter + ' pure=' + n);
-                  lockWallet();
-                  unlockByDialog(P.newPass, function (open, n) {
-                    rep('new password open=' + open + ' pure=' + n + ' same=' + same());
-                    // Enable Auto-BTCpay, which checks the password and stashes the seed.
-                    pressDialog(function () { dialogEnableBtcpay(); },
-                      function () { $('[name="wallet_password"]').val(P.newPass); },
-                      function () { return ss.getItem('btcpayWallet') !== null; },
-                      function (stashed, n) {
-                        rep('btcpay stashed=' + (stashed && ss.getItem('btcpayWallet') === seed) + ' pure=' + n);
-                        ss.removeItem('btcpayWallet');
-                        ss.removeItem('btcpayKeys');
-                        finishUnlock();
-                      });
-                  });
+            // Sign a message and read the key the way the signing code does;
+            // the key is gone from the page once that code has returned. The
+            // signing nonce is random, so the signature is verified against
+            // the address, as is the one the NW.js build made.
+            withAddressKey('mainnet', addr0, function () {
+              try {
+                var sig = signMessage('mainnet', addr0, P.message).toString(), msg = bc.Message(P.message);
+                rep('sign verifies=' + msg.verify(addr0, sig) + ' nwjs verifies=' + msg.verify(addr0, P.sig) + ' other address=' + msg.verify(P.addrs[1], sig)
+                  + ' key same=' + (getPrivateKey('mainnet', addr0) === P.wif0));
+              } catch (e) { rep('error sign ' + e); }
+            });
+            drained(function () {
+              rep('after sign key=' + WalletHost.key(addr0) + ' page ' + held());
+              shown(function () { dialogViewPrivateKey(addr0); }, '.dialog-view-privkey .btc-wallet-blackbox', P.wif0, function (same) {
+                rep('private key dialog same=' + same + ' after key=' + WalletHost.key(addr0));
+                shown(function () { dialogPassphrase(); }, '.dialog-view-passphrase .btc-wallet-passphrase', P.words, function (same) {
+                  rep('passphrase dialog same=' + same + ' after seed=' + WalletHost.seed());
+                  afterViews();
                 });
               });
             });
           });
         });
+        var afterViews = function () {
+          // Store the wallet the way a pure-JS build of the page writes it, at
+          // 310,000 rounds, lock, and unlock: the shell must open the page's
+          // record and bring it to the default.
+          withWalletSeed(function () {
+            var old = WalletCrypto.makeCrypto(P.walletPass, 310000);
+            ls.setItem('walletVault', JSON.stringify({ v: 2, crypto: old.descriptor,
+              wallet: WalletCrypto.encrypt(WalletHost.seed(), old.keyset), keys: WalletCrypto.encrypt('{}', old.keyset) }));
+          });
+          drained(function () {
+            lockWallet();
+            rep('downgraded iter=' + readVault().crypto.iter + ' locked=' + !isWalletUnlocked());
+            unlockByDialog(P.walletPass, function (open, n, ms) {
+              rep('upgrade open=' + open + ' iter=' + readVault().crypto.iter + ' pure=' + n + ' addr0 same=' + (getWalletAddress(0) === addr0));
+              rep('upgrade ms=' + ms);
+              // And the other way: the page's own code opens the record the shell wrote.
+              withWalletSeed(function () {
+                var v = readVault(), k = WalletCrypto.verifyPassword(P.walletPass, v.crypto);
+                rep('page opens shell record=' + (!!k && WalletCrypto.decrypt(v.wallet, k) === WalletHost.seed() && WalletCrypto.decrypt(v.keys, k) === '{}'));
+              });
+              drained(function () {
+                lockWallet();
+                unlockByDialog(P.walletPass, function (open, n) {
+                  rep('reopen open=' + open + ' pure=' + n + ' addr0 same=' + (getWalletAddress(0) === addr0));
+                  changePassword();
+                });
+              });
+            });
+          });
+        };
+        var changePassword = function () {
+          var salt = readVault().crypto.salt;
+          pressDialog(function () { dialogPassword(true); }, function () {
+            $('[name="wallet_current_password"]').val('not ' + P.walletPass);
+            $('[name="wallet_password"]').val(P.newPass);
+            $('[name="wallet_confirm_password"]').val(P.newPass);
+          }, function () { return readVault().crypto.salt !== salt; }, function (changed) {
+            rep('change with wrong current ok=' + changed);
+            pressDialog(function () { dialogPassword(true); }, function () {
+              $('[name="wallet_current_password"]').val(P.walletPass);
+              $('[name="wallet_password"]').val(P.newPass);
+              $('[name="wallet_confirm_password"]').val(P.newPass);
+            }, function () { return readVault().crypto.salt !== salt; }, function (changed, n) {
+              rep('change ok=' + changed + ' iter=' + readVault().crypto.iter + ' pure=' + n);
+              lockWallet();
+              unlockByDialog(P.walletPass, function (open) {
+                rep('old password open=' + open);
+                unlockByDialog(P.newPass, function (open, n) {
+                  rep('new password open=' + open + ' pure=' + n + ' addr0 same=' + (getWalletAddress(0) === addr0));
+                  importKey();
+                });
+              });
+            });
+          });
+        };
+        var importKey = function () {
+          // A private key made here for the test: imported, kept across a lock,
+          // readable for signing, then removed with its address.
+          var wif = new bc.PrivateKey().toWIF(), a = addWalletPrivkey(wif);
+          until(function () { return WalletHost.session.imported.indexOf(a) !== -1; }, function (stored) {
+            rep('import stored=' + stored + ' page ' + held());
+            lockWallet();
+            unlockByDialog(P.newPass, function () {
+              withAddressKey('mainnet', a, function () {
+                rep('import kept=' + (WalletHost.session.imported.indexOf(a) !== -1) + ' key same=' + (getPrivateKey('mainnet', a) === wif));
+              });
+              // Unlocked with an imported key in the record: still none in the page.
+              drained(function () { rep('unlocked with import page ' + held()); });
+              drained(function () {
+                removeWalletAddress(a);
+                until(function () { return WalletHost.session.imported.indexOf(a) === -1; }, function () {
+                  drained(function () {
+                    lockWallet();
+                    unlockByDialog(P.newPass, function (open) {
+                      rep('import removed=' + (open && WalletHost.session.imported.indexOf(a) === -1));
+                      autoBtcpayKeys();
+                    });
+                  });
+                });
+              });
+            });
+          });
+        };
+        var autoBtcpayKeys = function () {
+          // Enable Auto-BTCpay, which checks the password and leaves the wallet
+          // locked with keys still available for signing, and the seed not.
+          pressDialog(function () { dialogEnableBtcpay(); },
+            function () { $('[name="wallet_password"]').val(P.newPass); },
+            function () { return WalletHost.session.autopay && !isWalletUnlocked(); },
+            function (on, n) {
+              withAddressKey('mainnet', addr0, function () {
+                rep('btcpay on=' + on + ' locked=' + !isWalletUnlocked() + ' key same=' + (getPrivateKey('mainnet', addr0) === P.wif0) + ' pure=' + n + ' page ' + held());
+              });
+              withWalletSeed(function () { rep('btcpay seed=' + (WalletHost.seed() !== null)); });
+              drained(function () {
+                disableBtcpayAutopay();
+                withAddressKey('mainnet', addr0, function () { rep('btcpay off key=' + getPrivateKey('mainnet', addr0)); });
+                drained(finishUnlock);
+              });
+            });
+        };
       }
     } catch (e) { rep('error ' + e); rep('done'); }
   }, 4000);
@@ -281,7 +455,8 @@ async function tauri(app, nwResult) {
   let saved = null;
   const probe = join(dir, 'unpicked.txt');
   const script = join(dir, 'test.js');
-  writeFileSync(script, tauriScript({ words: r.words, backup: r.backup, backupPass: BACKUP_PASS, walletPass: WALLET_PASS, newPass: 'throwaway wallet 3', probe }), { mode: 0o600 });
+  writeFileSync(script, tauriScript({ words: r.words, backup: r.backup, backupPass: BACKUP_PASS, walletPass: WALLET_PASS, newPass: 'throwaway wallet 3', probe,
+    addrs: r.addrs, sig: r.sig, wif0: r.wif0, taproot: r.taproot, addressList: r.addressList, message: SIGN_MESSAGE }), { mode: 0o600 });
   const lines = [];
   const child = spawn(macosBinary(app), TAURI_ARGS, { env: { ...process.env, FW_TEST_SCRIPT: script, FW_TEST_PICK: savePath }, stdio: ['ignore', 'pipe', 'inherit'], detached: true });
   try {
@@ -312,16 +487,37 @@ async function tauri(app, nwResult) {
     'scope write=rejected read=rejected readEtc=rejected',
     'saved mode=600 samePath=true',
     'backup same=true header=true open=true hadWallet=false',
-    'derive host=true default=600000 stored=600000',
+    'shell host=true stored=600000',
     'wrong password open=false pure=0',
-    'unlock key=true decrypt=true',
+    'unlock open=true page seed=false key=false keys=0',
     'unlock pure=0',
+    'sign verifies=true nwjs verifies=true other address=false key same=true',
+    'after sign key=false page seed=false key=false keys=0',
+    'private key dialog same=true after key=false',
+    'passphrase dialog same=true after seed=null',
     'downgraded iter=310000 locked=true',
-    'upgrade open=true iter=600000 pure=0 same=true',
-    'reopen open=true pure=0 same=true',
+    'upgrade open=true iter=600000 pure=0 addr0 same=true',
+    'page opens shell record=true',
+    'reopen open=true pure=0 addr0 same=true',
+    'change with wrong current ok=false',
     'change ok=true iter=600000 pure=0',
-    'new password open=true pure=0 same=true',
-    'btcpay stashed=true pure=0',
+    'old password open=false',
+    'new password open=true pure=0 addr0 same=true',
+    'import stored=true page seed=false key=false keys=0',
+    'import kept=true key same=true',
+    'unlocked with import page seed=false key=false keys=0',
+    'import removed=true',
+    'btcpay on=true locked=true key same=true pure=0 page seed=false key=false keys=0',
+    'btcpay seed=false',
+    'btcpay off key=false',
+    'shell after reset unlocked=false autopay=false',
+    `created addresses=${r.addressList.split(',').length} same=true taproot same=true unlocked=true iter=600000 page seed=false key=false keys=0`,
+    'created kinds legacy,segwit,taproot,testnet segwit,testnet legacy=10,10,1,10,10',
+    'check password right=true wrong=false',
+    'legacy migrated=true unlocked=true addr0 same=true iter=600000 page seed=false key=false keys=0',
+    'legacy reopen open=true legacy copy gone=true',
+    'removed again hasWallet=false',
+    'removed legacy hasWallet=false',
     'removed hasWallet=false',
     `imported addr0=${r.addrs[0]} selected=${r.walletAddress}`,
   ];
@@ -334,7 +530,7 @@ async function tauri(app, nwResult) {
     console.log('FAIL, missing:\n  ' + missing.join('\n  '));
     process.exit(1);
   }
-  console.log('PASS: same addresses as the NW.js build, backup imported, unpicked paths refused');
+  console.log('PASS: same addresses, signature and keys as the NW.js build, backup imported, unpicked paths refused');
 }
 
 // Artwork check. A remote image, a missing remote image and a plain-http image

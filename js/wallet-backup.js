@@ -38,7 +38,7 @@
 
   // The localStorage entries a backup carries, and the only ones an import
   // will write. Caches the app refetches (balances, history, network info),
-  // agreement flags, server and donation settings, and the Auto-BTCpay order
+  // agreement flags, server settings, and the Auto-BTCpay order
   // state are left out on purpose.
   var BACKUP_KEYS = [
     'walletVault',            // encrypted seed + imported keys + KDF descriptor

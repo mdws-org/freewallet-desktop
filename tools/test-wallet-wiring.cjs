@@ -59,7 +59,7 @@ const extracted = names.map(n => extract(appSrc, n)).join('\n\n');
 // assigns to `fields` (keyed by selector), so each button's action handler runs
 // the real code against mock storage.
 const SPIES = ['dialogWelcome', 'checkUpdateWallet', 'setInterval', 'updateWalletOptions',
-               'updateOracleList', 'updateDonationList', 'dialogMessage', 'dialogConfirm',
+               'updateOracleList', 'dialogMessage', 'dialogConfirm',
                'checkBtcpayTransactions', 'dialogBTCpay', 'autoBtcpay'];
 
 // A mock Web Storage: get/set/removeItem over a plain object, values stringified

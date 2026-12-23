@@ -105,17 +105,16 @@ const NW_EXPR = `(function(){
 })()`;
 
 // Sign one fixed transaction through the page's own signing function, with the
-// two lookups it makes answered from the case and the donation step off.
+// two lookups it makes answered from the case.
 // Runs in both builds.
 const SIGN_CASE = `function (c, done) {
-  var realUtxos = getUTXOs, realTx = getTx, realAds = FW.ADS_DISABLE, over = false;
+  var realUtxos = getUTXOs, realTx = getTx, over = false;
   getUTXOs = function (n, a, cb) { setTimeout(function () { cb(c.utxos); }, 0); };
   getTx = function (n, id, cb) { setTimeout(function () { cb(c.parents[id] ? { hex: c.parents[id] } : null); }, 0); };
-  FW.ADS_DISABLE = true;
   var end = function (signed) {
     if (over) return;
     over = true;
-    getUTXOs = realUtxos; getTx = realTx; FW.ADS_DISABLE = realAds;
+    getUTXOs = realUtxos; getTx = realTx;
     done(signed);
   };
   setTimeout(function () { end('timeout'); }, 15000);
@@ -1038,8 +1037,7 @@ function serversScript(params) {
       loadPage('settings', function () { setTimeout(function () {
         var shown = $('#servers fieldset').filter(function () { return this.style.display !== 'none'; }).length;
         var notice = $('#servers-built-in');
-        rep('settings fieldsets=' + $('#servers fieldset').length + ' shown=' + shown + ' notice=' + (notice.length === 1 && notice.css('display') !== 'none')
-          + ' donations=' + ($('#donations').length !== 1 ? 'missing' : $('#donations').css('display') === 'none' ? 'hidden' : 'shown'));
+        rep('settings fieldsets=' + $('#servers fieldset').length + ' shown=' + shown + ' notice=' + (notice.length === 1 && notice.css('display') !== 'none'));
         // Press Save with a changed host, the way the page's own form does.
         $('#mainnet-cp-host').val('changed.example.org');
         $('#settings-form').submit();
@@ -1114,7 +1112,7 @@ async function servers(app) {
   const want = [
     'servers builtIn=true cp=https://cp20-api.tokenscan.io:4001 api=https://cp20.tokenscan.io testnetApi=https://cp20-testnet.tokenscan.io testnetSsl=true stored=true',
     'save wrote=false stored=true',
-    'settings fieldsets=2 shown=0 notice=true donations=hidden',
+    'settings fieldsets=2 shown=0 notice=true',
     'submit host=cp20-api.tokenscan.io stored=true',
     'balance type=number sources=blockcypher,blockstream,chain.so',
     'refused http=0',

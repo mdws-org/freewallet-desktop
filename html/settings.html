@@ -161,46 +161,6 @@
                             </select>
                         </div>
                     </fieldset>
-                    <fieldset id="donations">
-                        <legend>Automatic Donation System</legend>
-                        <div class="form-group">
-                            <label for="donate-status" class="col-sm-3 control-label no-right-padding">
-                                Auto-Donate
-                                <a href="#" data-toggle="tooltip" title='This is where you choose how often to donate, or to disable the donation system' class="pull-right"><i class="fa fa-lg fa-question-circle-o margin-top-5" ></i></a>
-                            </label>
-                            <select class="col-sm-9 selectpicker" name="donate-status" id="donate-status">
-                                <option value="1">Enabled</option>
-                                <option value="75">On 75% of transactions</option>
-                                <option value="50">On 50% of transactions</option>
-                                <option value="25">On 25% of transactions</option>
-                                <option value="0">Disabled - Do Not Donate</option>
-                            </select>
-                        </div>
-                        <div class="form-group">
-                            <label for="donate-cause" class="col-sm-3 control-label no-right-padding">
-                                Cause
-                                <a href="#" data-toggle="tooltip" title='This is what cause you would like your donations to support' class="pull-right"><i class="fa fa-lg fa-question-circle-o margin-top-5" ></i></a>
-                            </label>
-                            <select class="col-sm-9 selectpicker" name="donate-cause" id="donate-cause">
-                                <option value="1">Freewallet Development Fund</option>
-                                <option value="1">TokenScan.io Server Hosting Fund</option>
-                            </select>
-                        </div>
-                        <div class="form-group">
-                            <label for="donate-amount" class="col-sm-3 control-label no-right-padding">
-                                Amount
-                                <a href="#" data-toggle="tooltip" title='This is the amount of BTC to use on donation transactions' class="pull-right"><i class="fa fa-lg fa-question-circle-o margin-top-5" ></i></a>
-                            </label>
-                            <div class="col-sm-9">
-                                <div class="input-group">
-                                    <input type="text" class="form-control" name="donate-amount" id="donate-amount" placeholder="Default Size (0.00001000)" style="width:200px">
-                                    <a class="input-group-addon border-left-0 border-right-0 "><i class="fa fa-usd"></i></a>
-                                    <input type="text" class="form-control" name="donate-value" id="donate-value" placeholder="0.00" readonly>
-                                    <a href="#" class="input-group-addon" id="reset-donate-amount">Reset</a>
-                                </div>
-                            </div>
-                        </div>
-                    </fieldset>
                     <fieldset>
                         <legend>Advanced Settings</legend>
                         <div class="form-group">
@@ -714,71 +674,10 @@ $(document).ready(function(){
     $('#regular-dust-size').val(dust1).change();
     $('#multisig-dust-size').val(dust2).change();
 
-    // Save donation system status on any change
-    $('#donate-status').change(function(e){
-        var val = $(this).val();
-        FW.DONATE_STATUS = val;
-        FW.DONATE_COUNT  = 0; // reset count on any status change
-        ls.setItem('donateCount', FW.DONATE_COUNT);
-        if(val==0){
-            ls.removeItem('donateStatus');
-        } else {
-            ls.setItem('donateStatus', val);
-        }
-    });
-
-    // Load the current donation system preferences
-    $('#donate-status').selectpicker("val", FW.DONATE_STATUS);
-
-    // Handle saving donation amount on change
-    $('#donate-amount').change(function(e){
-        var val = $(this).val(),
-            usd = $('#donate-value'),
-            btc = getAssetPrice('BTC',true),
-            errors = [];
-        if(val>=1)
-            val = val * 0.00000001;
-        // Convert from 0.00000000 to sats format
-        sats = parseInt(val * 100000000);
-        // Throw error if user goes over max 
-        var max = 100000,
-            min = 546;
-        if(sats>max)
-            errors.push('Maximum donation value is  ' + numeral(max * 0.00000001).format('0,0.00000000') + '!');
-        if(sats<min)
-            errors.push('Minimum donation value is  ' + numeral(min * 0.00000001).format('0,0.00000000') + '!');
-        // Display any error message
-        if(errors.length){
-            dialogMessage('<i class="fa fa-lg fa-fw fa-exclamation-circle"></i> Error(s)', errors.join('<br/>'));
-            $(this).val(numeral(FW.DONATE_AMOUNT * 0.00000001).format('0,0.00000000'));
-        } else {
-            FW.DONATE_AMOUNT = sats;
-            if(FW.DONATE_AMOUNT==FW.DONATE_DEFAULT){
-                ls.removeItem('donateAmount');
-            } else {
-                ls.setItem('donateAmount', sats);
-            }
-            $(this).val(numeral(val).format('0.00000000'));
-            usd.val(numeral(val * btc.price_usd).format('0.00'));
-        }
-    });
-
-    // Handle resetting donate amount
-    $('#reset-donate-amount').click(function(){
-        FW.DONATE_AMOUNT = FW.DONATE_DEFAULT;
-        ls.removeItem('donateAmount');
-        $('#donate-amount').val(numeral(FW.DONATE_AMOUNT * 0.00000001).format('0,0.00000000')).change();
-    });    
-
-    // Load the current donation amount preferences
-    $('#donate-amount').val(numeral(FW.DONATE_AMOUNT * 0.00000001).format('0,0.00000000')).change();
-
     // Where only the built-in servers can be used, show that in place of the server fields.
-    // The donation list is not loaded there either, so its section is hidden.
     if(builtInServersOnly()){
         $('#servers fieldset').hide();
         $('#servers-built-in').show();
-        $('#donations').hide();
     }
 
     // Handle setting server settings back to the defaults
@@ -789,31 +688,6 @@ $(document).ready(function(){
         FW.WALLET_SERVER_INFO = FW.WALLET_SERVER_INFO_DEFAULT;
         // Display current server settings
         displayServerSettings();
-    });
-    // Add default option and update list immediately
-    var el   = $('#donate-cause'),
-        html = '<option data-content="" value="bc1qd0nateja8l9am8tqpzjn9uazhf6dlp9qer2tra">FreeWallet Development Fund</option>';
-    el.html(html);
-    el.selectpicker("refresh");
-    el.selectpicker("val", FW.DONATE_ADDRESS);
-
-    // Handle updating donation causes list 
-    if(FW.DONATE['mainnet'] && FW.DONATE['mainnet'].length){
-        var html = '',
-            net  = (FW.WALLET_NETWORK==2) ? 'testnet' : 'mainnet';
-        FW.DONATE['mainnet'].forEach(function(item){
-            html += '<option data-content="' + escapeHtmlAttribute(item.name) + '" value="' + escapeHtmlAttribute(item.address) + '">' + escapeHtmlAttribute(item.name) + '</option>';
-        });
-        el.html(html);
-        el.selectpicker("refresh");
-        el.selectpicker("val", FW.DONATE_ADDRESS);
-    }
-
-    // Detect an donation cause change and update to use appropriate field
-    $('#donate-cause').change(function(e){
-        var val = $(this).val();
-        FW.DONATE_ADDRESS = val;
-        ls.setItem('donateAddress', val);
     });
 
 });

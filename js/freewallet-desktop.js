@@ -166,16 +166,6 @@ FW.LAZY_LOAD_CONFIG = {
     visibleOnly: true
 };
 
-// Define vars for donation system and load any saved preferences
-FW.DONATE         = {};                               // donation causes cache
-FW.DONATE_DEFAULT = 1000;                             // 1,000 satoshis
-FW.DONATE_TRIGGER = 25000;                            // 25,000 satoshis (amount at which donation is actually added to a tx)
-FW.DONATE_TOTAL   = ls.getItem('donateTotal')   || 0; // Track total donation until we hit FW.DONATE_TRIGGER
-FW.DONATE_COUNT   = ls.getItem('donateCount')   || 0; // Track number of transactions
-FW.DONATE_STATUS  = ls.getItem('donateStatus')  || 0; // 0=disabled (default), 1=enabled, #=% of txs
-FW.DONATE_ADDRESS = ls.getItem('donateAddress') || 'bc1qd0nateja8l9am8tqpzjn9uazhf6dlp9qer2tra';
-FW.DONATE_AMOUNT  = ls.getItem('donateAmount')  || FW.DONATE_DEFAULT;
-
 // Load any auto-lock settings (default to 15 minutes)
 FW.WALLET_AUTOLOCK      = ls.getItem('walletAutoLock') || 15;
 FW.WALLET_LAST_UNLOCKED = Date.now();
@@ -255,7 +245,7 @@ function setCounterpartyAPI(network){
 }
 
 // Handle checking for an updated wallet version against this fork's releases.
-// `message` is set for a user-initiated check (About, Donate), so it also
+// `message` is set for a user-initiated check (About), so it also
 // reports "up to date" and a failed lookup; the startup check stays silent.
 function checkWalletUpgrade(version, message){
     $.ajax({
@@ -338,8 +328,6 @@ function initWallet(){
     // Check every 60 seconds if we should update the wallet information
     setInterval(checkUpdateWallet, 60000);
     updateWalletOptions();
-    // Populate the donation list
-    updateDonationList();
 }
 
 // Reset/Remove wallet
@@ -4261,8 +4249,6 @@ function signTransaction(network, source, destination, unsignedTx, callback){
 // signTransaction, where the key of the source address can be used: read from
 // the page's own session, or, under the shell, through signer (see hostSigner)
 function signTransactionNow(network, source, destination, unsignedTx, callback, signer){
-    // Check if this transaction should include a donation
-    unsignedTx = checkDonate(network, source, destination, unsignedTx);
     if(isHardwareWallet(source)){
         signHardwareWalletTransaction(network, source, unsignedTx);
     } else {
@@ -7482,24 +7468,6 @@ function getOracleInfo(address){
     return info;
 }
 
-// Function to handle creating/updating the donation list
-function updateDonationList(){
-    // The shell's content policy does not allow freewallet.io.
-    if(builtInServersOnly())
-        return;
-    $.getJSON('https://freewallet.io/json/donation-causes.json', function(o){
-        if(o && o.mainnet)
-            FW.DONATE = o;
-    });
-}
-
-// Function to handle getting a list of donation causes for a given network
-function getDonationList(network){
-    var network = (network) ? network : FW.WALLET_NETWORK,
-        net     = (network==2||network=='testnet') ? 'testnet' : 'mainnet';
-    return FW.DONATE[net];
-}
-
 // Function to remove html from string
 function stripHtml(html){
     // DOMParser builds an inert document: no image is fetched and no handler runs while the markup is parsed
@@ -8091,119 +8059,6 @@ function getAddressFromOutputScript(script){
     return address;
 }
 
-// Handle checking if we should donate on a transaction, if so, add the donation output
-// Remove this when counterparty-lib supports `custom_outputs` feature
-// https://github.com/CounterpartyXCP/counterparty-lib/issues/1214
-function checkDonate(network, source, destination, unsignedTx){
-    // console.log('checkDonate=',network, source, destination, unsignedTx);
-    var net    = (network=='testnet') ? 'testnet' : 'mainnet', 
-        donate = false,
-        change = false;
-    // Return untouched tx if the ADS system is temporarily disabled (fee calculation requests, etc)
-    if(FW.ADS_DISABLE)
-        return unsignedTx;
-    // Increase the donation tx counter
-    FW.DONATE_COUNT++;
-    // If the donation system is enabled, check if we should donate on this tx
-    if(FW.DONATE_STATUS!=0){
-        if(FW.DONATE_STATUS==1 ||
-          (FW.DONATE_STATUS==25 && FW.DONATE_COUNT==4) ||
-          (FW.DONATE_STATUS==50 && [1,3].indexOf(FW.DONATE_COUNT)!=-1) ||
-          (FW.DONATE_STATUS==75 && [1,2,3].indexOf(FW.DONATE_COUNT)!=-1))
-            donate = true;
-    }
-    // Reset donation tx counter
-    if(FW.DONATE_COUNT==4)
-       FW.DONATE_COUNT = 0;
-    // Save the current donation count
-    ls.setItem('donateCount',FW.DONATE_COUNT);
-    // If this is a tx the user wants to donate on, add the donation amount to FW.DONATE_TOTAL
-    if(donate){
-        FW.DONATE_TOTAL = parseInt(FW.DONATE_TOTAL) + parseInt(FW.DONATE_AMOUNT);
-        ls.setItem('donateTotal',FW.DONATE_TOTAL);
-    }
-    // Only trigger actual donation once donation total is over the trigger amount
-    if(FW.DONATE_TOTAL < FW.DONATE_TRIGGER)
-        donate = false;
-    // Handle updating the transaction to include a donation output
-    if(donate){
-        // Hardcode testnet donation address
-        var donate_address = (FW.WALLET_NETWORK==2) ? 'mvThcDEbeqog2aJ7JNj1FefUPaNdYYGqHt' : FW.DONATE_ADDRESS;
-        // Convert destination to array if not already
-        if(typeof(destination)==='string')
-            destination = [destination];
-        // Check if any of the addresses are bech32
-        var sourceIsBech32 = isBech32(source),
-            destIsBech32   = destination.reduce((p, x) => p || isBech32(x), false),
-            donateisBech32 = isBech32(FW.DONATE_ADDRESS),
-            hasAnyBech32   = sourceIsBech32 || destIsBech32 || donateisBech32;
-        // Handle updating transaction
-        if(hasAnyBech32){
-            // Handle Segwit/Bech32 transactions
-            var netName = (net=='testnet') ? 'testnet' : 'bitcoin',
-                tx      = bitcoinjs.Transaction.fromHex(unsignedTx);
-            // Find change output / value
-            tx.outs.forEach(function(output,idx){
-                // Find last output with matching source address (change output)
-                if(getAddressFromOutputScript(output.script)==source && idx==tx.outs.length-1){
-                    // Make sure we have enough change to cover the donation and return more than dust (546 sats)
-                    if(output.value > FW.DONATE_TOTAL && (output.value - FW.DONATE_TOTAL) >= 546)
-                        change = output.value;
-                }
-            });
-            // If we found a change address, add our donation output
-            if(change){
-                // Add our donation output
-                tx.addOutput(bitcoinjs.address.toOutputScript(donate_address), FW.DONATE_TOTAL);
-                // Rearrange the tx so the change output is last again
-                tx.outs.splice(tx.outs.length-2,0,tx.outs.pop());
-                // Reduce change amount by donation amount
-                tx.outs.forEach(function(output,idx){
-                    if(getAddressFromOutputScript(output.script)==source && idx==tx.outs.length-1)
-                        output.value = output.value - FW.DONATE_TOTAL;
-                });
-                // Convert the transaction back into a hex string
-                unsignedTx = tx.toHex();
-            }
-        } else {
-            // Handle Normal transactions
-            var netName = (network=='testnet') ? 'testnet' : 'livenet';
-            NETWORK = bc.Networks[netName];
-            var tx = bc.Transaction(unsignedTx);
-            // Find change output / value
-            tx.outputs.forEach(function(output,idx){
-                // Find last output with matching source address (change output)
-                if(CWBitcore.extractAddressFromTxOut(output)==source && idx==tx.outputs.length-1){
-                    // Make sure we have enough change to cover the donation and return more than dust (546 sats)
-                    if(output.satoshis > FW.DONATE_TOTAL && (output.satoshis - FW.DONATE_TOTAL) >= 546)
-                        change = output.satoshis;
-                }
-            });
-            // If we found a change address, add our donation output
-            if(change){
-                // Add our donation output
-                tx.to(donate_address, FW.DONATE_TOTAL);
-                // Rearrange the tx so the change output is last again
-                tx.outputs.splice(tx.outputs.length-2,0,tx.outputs.pop());
-                // Reduce change amount by donation amount
-                tx.outputs.forEach(function(output,idx){
-                    if(CWBitcore.extractAddressFromTxOut(output)==source && idx==tx.outputs.length-1)
-                        output.satoshis = output.satoshis - FW.DONATE_TOTAL;
-                });
-                // Convert the transaction back into a hex string
-                unsignedTx = tx.toString();
-                console.log('final donation tx=',unsignedTx);
-            }
-        }
-    }
-    // Handle resetting FW.DONATE_TOTAL to 0 now that a donation has been included in a transaction
-    if(donate && change){
-        FW.DONATE_TOTAL = 0;
-        ls.setItem('donateTotal',FW.DONATE_TOTAL);
-    }
-    return unsignedTx;
-}
-
 // Disable submission while transaction size inputs or estimates are pending
 function beginTransactionSizeUpdate(){
     var request = FW.TRANSACTION_SIZE_GUARD.next(),
@@ -8231,8 +8086,6 @@ function updateTransactionSize(additionalSize=0){
                 source  = FW.WALLET_ADDRESS,
                 dest    = (FW.SEND_DESTINATIONS) ? FW.SEND_DESTINATIONS : source,
                 rawtx   = getRawTransaction(o);
-            // Set flag to disable ADS system for tx fee calculations
-            FW.ADS_DISABLE = true;
             var hardwareSource = isHardwareWallet(source),
                 finishEstimate = function(signedTx){
                 if(!FW.TRANSACTION_SIZE_GUARD.isCurrent(request))
@@ -8240,8 +8093,6 @@ function updateTransactionSize(additionalSize=0){
                 var txHex = (signedTx) ? signedTx : rawtx;
                     tx    = bitcoinjs.Transaction.fromHex(txHex),
                     sz    = tx.virtualSize();
-                // Re-Enable the ADS system
-                FW.ADS_DISABLE = false;
                 if(hardwareSource)
                     sz = estimateHardwareTransactionSize(tx, additionalSize);
                 else if(!signedTx)
@@ -8262,7 +8113,6 @@ function updateTransactionSize(additionalSize=0){
             else
                 signTransaction(network, source, dest, rawtx, finishEstimate);
         } else {
-            FW.ADS_DISABLE = false;
             updateTransactionStatus('clear');
             // Enable submit button and set flag to ignore clicks
             FW.IGNORE_SUBMIT = false;

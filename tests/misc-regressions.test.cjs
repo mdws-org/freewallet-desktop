@@ -153,7 +153,6 @@ test('hardware fee estimates use unsigned size without opening the signer', () =
             WALLET_NETWORK: 1,
             WALLET_ADDRESS: 'hardware-source',
             SEND_DESTINATIONS: null,
-            ADS_DISABLE: false,
             IGNORE_SUBMIT: true,
             TRANSACTION_SIZE_GUARD: { isCurrent() { return true; } }
         },
@@ -190,7 +189,6 @@ test('hardware fee estimates use unsigned size without opening the signer', () =
 
     assert.equal(signCalls, 1);
     assert.equal(values['#tx-size'], 190);
-    assert.equal(sandbox.FW.ADS_DISABLE, false);
     assert.equal(sandbox.FW.IGNORE_SUBMIT, false);
     assert.deepEqual(classes, [
         ['#btn-submit', 'disabled'],

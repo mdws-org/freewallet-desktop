@@ -58,7 +58,6 @@ function page(opts = {}) {
         // A seed no fixture address comes from: the keys under test are given by address
         function getWallet(){ return '00112233445566778899aabbccddeeff'; }
         function isHardwareWallet(){ return false; }
-        function checkDonate(network, source, destination, unsignedTx){ return unsignedTx; }
         function getUTXOs(network, address, callback){ setTimeout(function(){ callback(utxos[address] || []); }, 0); }
         function getTx(network, txid, callback){ setTimeout(function(){ callback(parents[txid] ? { hex: parents[txid] } : null); }, 0); }
     `, ctx);

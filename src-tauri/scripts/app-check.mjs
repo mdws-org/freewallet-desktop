@@ -44,6 +44,7 @@ import { join } from 'node:path';
 const WALLET_PASS = 'throwaway wallet 1';
 const BACKUP_PASS = 'throwaway backup 2';
 const SIGN_MESSAGE = 'FreeWallet app check';
+const REFERENCE_VERSION = '2.2.1';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // The test window is never in front, and App Nap would throttle its page timers.
@@ -63,6 +64,8 @@ function messageSignatureVerifies(message, signatureBase64, publicKeyHex) {
   const sig = Buffer.from(signatureBase64 || '', 'base64');
   const point = Buffer.from(publicKeyHex || '', 'hex');
   if (sig.length !== 65 || point.length !== 33) return false;
+  // The header names a compressed key: 31 to 34.
+  if (sig[0] < 31 || sig[0] > 34) return false;
   const magic = Buffer.from('Bitcoin Signed Message:\n');
   const text = Buffer.from(message);
   if (text.length >= 253) throw new Error('message too long for this check');
@@ -662,6 +665,8 @@ function tauriScript(params) {
 
 async function tauri(app, nwResult) {
   const r = JSON.parse(readFileSync(nwResult, 'utf8'));
+  // What the Tauri build must match is the release, not whatever NW.js build was at hand.
+  if (r.version !== REFERENCE_VERSION || r.isNwjs !== true) throw new Error(`the reference result is from version ${r.version}, not the ${REFERENCE_VERSION} NW.js release`);
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'fw-app-check-')));
   const savePath = join(dir, 'freewallet-backup.json');
   let saved = null;

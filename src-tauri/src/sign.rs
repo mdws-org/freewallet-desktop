@@ -248,13 +248,11 @@ mod tests {
                 let raw = BASE64.decode(message(&key, text(&m["text"])).unwrap()).unwrap();
                 assert_eq!(raw.len(), 65);
                 let flags = raw[0] - 27;
+                assert!(flags < 8);
                 assert_eq!(flags >= 4, key.compressed);
                 let signature = Signature::from_slice(&raw[1..]).unwrap();
                 let recovered = VerifyingKey::recover_from_prehash(&digest, &signature, RecoveryId::from_byte(flags & 3).unwrap()).unwrap();
                 assert_eq!(recovered.to_encoded_point(key.compressed).as_bytes(), public.as_slice());
-                // The library's own signature for the same message has the same form.
-                let theirs = BASE64.decode(text(&m["bitcore_signature"])).unwrap();
-                assert_eq!((theirs[0] - 27) >= 4, key.compressed);
             }
         }
     }

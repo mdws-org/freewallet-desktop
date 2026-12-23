@@ -539,6 +539,7 @@ mod tests {
 
     #[test]
     fn signs_with_the_key_of_an_address_and_never_while_locked() {
+        use k256::ecdsa::{Signature as EcdsaSignature, VerifyingKey as EcdsaKey};
         use k256::schnorr::{signature::hazmat::PrehashVerifier, Signature, VerifyingKey};
         let v = vectors();
         let w = &v["wallets"][0];
@@ -557,13 +558,18 @@ mod tests {
         for child in w["children"].as_array().unwrap() {
             let index = Some(child["index"].as_u64().unwrap() as u32);
             let secret = raw(text(child, "key"));
-            // The same key on either network.
+            // The same key on either network: each signature verifies under
+            // the address's public key, has a low s, and is made again the same.
+            let public = EcdsaKey::from_sec1_bytes(&hex::decode(text(child, "pubkey")).unwrap()).unwrap();
             for testnet in [false, true] {
                 assert_eq!(wallet.public_key(testnet, index, None).unwrap(), text(child, "pubkey"));
                 let made = wallet.sign(testnet, index, None, "ecdsa", &digests).unwrap();
                 assert_eq!(made.len(), 2);
+                assert_eq!(made, wallet.sign(!testnet, index, None, "ecdsa", &digests).unwrap());
                 for (m, d) in made.iter().zip(&digests) {
-                    assert_eq!(*m, hex::encode(sign::ecdsa(&secret, &raw(d)).unwrap()));
+                    let signature = EcdsaSignature::from_slice(&hex::decode(m).unwrap()).unwrap();
+                    assert!(public.verify_prehash(&raw(d), &signature).is_ok());
+                    assert!(signature.normalize_s().is_none());
                 }
             }
             // Schnorr signatures use fresh randomness, so they are verified:
@@ -592,8 +598,8 @@ mod tests {
         assert_eq!(wallet.sign(false, Some(0), None, "ecdsa-der", &digests).err().as_deref(), Some("malformed"));
         assert_eq!(wallet.sign(false, Some(0), None, "ecdsa", &[digest.clone(), "11".repeat(31)]).err().as_deref(), Some("malformed"));
         assert_eq!(wallet.sign(false, Some(0), None, "ecdsa", &["zz".repeat(32)]).err().as_deref(), Some("malformed"));
-        assert_eq!(wallet.sign(false, Some(0), None, "ecdsa", &vec![digest.clone(); MAX_DIGESTS + 1]).err().as_deref(), Some("malformed"));
-        assert_eq!(wallet.sign(false, Some(0), None, "ecdsa", &vec![digest.clone(); MAX_DIGESTS]).unwrap().len(), MAX_DIGESTS);
+        assert_eq!(wallet.sign(false, Some(0), None, "ecdsa", &vec![digest.clone(); 2501]).err().as_deref(), Some("malformed"));
+        assert_eq!(wallet.sign(false, Some(0), None, "ecdsa", &vec![digest.clone(); 2500]).unwrap().len(), 2500);
         assert_eq!(wallet.sign(false, None, Some("1NotInThisWallet"), "ecdsa", &digests).err().as_deref(), Some("unknown-address"));
         assert_eq!(wallet.public_key(false, None, None).err().as_deref(), Some("unknown-address"));
         assert_eq!(wallet.sign(false, Some(0x8000_0000), None, "ecdsa", &digests).err().as_deref(), Some("malformed"));

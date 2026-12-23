@@ -8,9 +8,12 @@
 //! password change, a key import or removal, or a re-key at a higher round
 //! count.
 //!
-//! `vault_reveal_seed` and `vault_reveal_key` hand a secret to the page. The
-//! page still signs and still shows the passphrase and private keys, so it
-//! asks for one when it needs it and drops it afterwards.
+//! Signing happens here (sign.rs): the page sends the digests of the
+//! transaction it built, or the text of a message, and gets signatures back.
+//!
+//! `vault_reveal_seed` and `vault_reveal_key` hand a secret to the page, which
+//! still shows the passphrase and private keys: it asks for one when it needs
+//! it and drops it afterwards.
 
 use std::collections::BTreeMap;
 use std::sync::Mutex;
@@ -19,6 +22,7 @@ use serde::Serialize;
 use tauri::State;
 use zeroize::Zeroizing;
 
+use crate::sign;
 use crate::vault::{self, Descriptor, Keys, VaultError};
 
 struct Session {
@@ -224,16 +228,84 @@ impl Wallet {
     /// key by its address, or the key at `index` of the account. Available
     /// while unlocked, and while locked with Auto-BTCpay on.
     pub fn reveal_key(&self, testnet: bool, index: Option<u32>, address: Option<&str>) -> Result<String, String> {
+        self.with(|session| Ok(address_wif(session, testnet, index, address)?.to_string()))
+    }
+
+    /// The public key of one address as hex: 33 bytes, or 65 for an imported
+    /// key whose address is that of the uncompressed form.
+    pub fn public_key(&self, testnet: bool, index: Option<u32>, address: Option<&str>) -> Result<String, String> {
         self.with(|session| {
-            let s = session.as_ref().filter(|s| s.unlocked || s.autopay).ok_or("locked")?;
-            if let Some(wif) = address.and_then(|a| imported_map(&s.imported_json).remove(a)) {
-                return Ok(wif);
-            }
-            let index = index.ok_or("unknown-address")?;
-            let node = vault::account(&s.seed_hex).ok_or("malformed")?;
-            Ok(node.address_wif(index, testnet).ok_or("malformed")?.to_string())
+            let key = address_key(session, testnet, index, address)?;
+            Ok(hex::encode(sign::public_key(&key).ok_or("malformed")?))
         })
     }
+
+    /// Sign 32-byte digests (hex) with the key of one address. `kind` is
+    /// "ecdsa" (64 bytes, r then s), "schnorr" (BIP340, the key as it is) or
+    /// "taproot" (BIP340, the key tweaked for an output with no script tree).
+    /// Nothing is returned unless every digest was signed.
+    pub fn sign(&self, testnet: bool, index: Option<u32>, address: Option<&str>, kind: &str, digests: &[String]) -> Result<Vec<String>, String> {
+        if digests.len() > MAX_DIGESTS {
+            return Err("malformed".into());
+        }
+        let digests: Vec<[u8; 32]> = digests
+            .iter()
+            .map(|d| hex::decode(d).ok().and_then(|b| b.try_into().ok()).ok_or("malformed"))
+            .collect::<Result<_, _>>()?;
+        self.with(|session| {
+            let key = address_key(session, testnet, index, address)?;
+            let secret = match kind {
+                "ecdsa" | "schnorr" => key.secret.clone(),
+                "taproot" => sign::taproot_key(&key.secret, None).ok_or("malformed")?,
+                _ => return Err("malformed".into()),
+            };
+            // BIP340 keys are x-only: an address of an uncompressed key has none.
+            if kind != "ecdsa" && !key.compressed {
+                return Err("malformed".into());
+            }
+            digests
+                .iter()
+                .map(|digest| {
+                    let signature = if kind == "ecdsa" {
+                        sign::ecdsa(&secret, digest)
+                    } else {
+                        let mut aux = [0u8; 32];
+                        vault::random(&mut aux).map_err(reason)?;
+                        sign::schnorr(&secret, digest, &aux)
+                    };
+                    Ok(hex::encode(signature.ok_or("malformed")?))
+                })
+                .collect()
+        })
+    }
+
+    /// A Bitcoin signed message (base64) for a text, by the key of one address.
+    pub fn sign_message(&self, testnet: bool, index: Option<u32>, address: Option<&str>, message: &str) -> Result<String, String> {
+        self.with(|session| {
+            let key = address_key(session, testnet, index, address)?;
+            sign::message(&key, message).ok_or_else(|| "malformed".to_string())
+        })
+    }
+}
+
+/// The most digests one call signs: more inputs than a standard transaction can hold.
+const MAX_DIGESTS: usize = 2500;
+
+/// The private key of one address in wallet import format: an imported key by
+/// its address, or the key at `index` of the account. Available while
+/// unlocked, and while locked with Auto-BTCpay on.
+fn address_wif(session: &Option<Session>, testnet: bool, index: Option<u32>, address: Option<&str>) -> Result<Zeroizing<String>, String> {
+    let s = session.as_ref().filter(|s| s.unlocked || s.autopay).ok_or("locked")?;
+    if let Some(wif) = address.and_then(|a| imported_map(&s.imported_json).remove(a)) {
+        return Ok(Zeroizing::new(wif));
+    }
+    let index = index.ok_or("unknown-address")?;
+    let node = vault::account(&s.seed_hex).ok_or("malformed")?;
+    Ok(node.address_wif(index, testnet).ok_or("malformed")?)
+}
+
+fn address_key(session: &Option<Session>, testnet: bool, index: Option<u32>, address: Option<&str>) -> Result<sign::Key, String> {
+    sign::key_of_wif(&address_wif(session, testnet, index, address)?).ok_or_else(|| "malformed".to_string())
 }
 
 #[tauri::command(async)]
@@ -290,6 +362,28 @@ pub fn vault_reveal_seed(wallet: State<'_, Wallet>) -> Result<String, String> {
 #[tauri::command(async)]
 pub fn vault_reveal_key(wallet: State<'_, Wallet>, testnet: bool, index: Option<u32>, address: Option<String>) -> Result<String, String> {
     wallet.reveal_key(testnet, index, address.as_deref())
+}
+
+#[tauri::command(async)]
+pub fn vault_public_key(wallet: State<'_, Wallet>, testnet: bool, index: Option<u32>, address: Option<String>) -> Result<String, String> {
+    wallet.public_key(testnet, index, address.as_deref())
+}
+
+#[tauri::command(async)]
+pub fn vault_sign(
+    wallet: State<'_, Wallet>,
+    testnet: bool,
+    index: Option<u32>,
+    address: Option<String>,
+    kind: String,
+    digests: Vec<String>,
+) -> Result<Vec<String>, String> {
+    wallet.sign(testnet, index, address.as_deref(), &kind, &digests)
+}
+
+#[tauri::command(async)]
+pub fn vault_sign_message(wallet: State<'_, Wallet>, testnet: bool, index: Option<u32>, address: Option<String>, message: String) -> Result<String, String> {
+    wallet.sign_message(testnet, index, address.as_deref(), &message)
 }
 
 #[cfg(test)]
@@ -441,6 +535,100 @@ mod tests {
         let other = Wallet::default().create("a password 12", text(&v["wallets"][5], "seed"), None).unwrap().record.unwrap();
         assert!(!wallet.open("a password 12", &other).unwrap().autopay);
         assert!(!wallet.status().unwrap().autopay);
+    }
+
+    #[test]
+    fn signs_with_the_key_of_an_address_and_never_while_locked() {
+        use k256::schnorr::{signature::hazmat::PrehashVerifier, Signature, VerifyingKey};
+        let v = vectors();
+        let w = &v["wallets"][0];
+        let seed = text(w, "seed");
+        let signs: Value = serde_json::from_str(include_str!("../tests/data/sign-vectors.json")).unwrap();
+        let digest = signs["keys"][0]["digests"][0]["digest"].as_str().unwrap().to_string();
+        let digests = vec![digest.clone(), "11".repeat(32)];
+        let raw = |hex_text: &str| -> [u8; 32] { hex::decode(hex_text).unwrap().try_into().unwrap() };
+
+        let wallet = Wallet::default();
+        assert_eq!(wallet.sign(false, Some(0), None, "ecdsa", &digests).err().as_deref(), Some("locked"));
+        assert_eq!(wallet.public_key(false, Some(0), None).err().as_deref(), Some("locked"));
+        assert_eq!(wallet.sign_message(false, Some(0), None, "m").err().as_deref(), Some("locked"));
+
+        wallet.create("a password 12", seed, None).unwrap();
+        for child in w["children"].as_array().unwrap() {
+            let index = Some(child["index"].as_u64().unwrap() as u32);
+            let secret = raw(text(child, "key"));
+            // The same key on either network.
+            for testnet in [false, true] {
+                assert_eq!(wallet.public_key(testnet, index, None).unwrap(), text(child, "pubkey"));
+                let made = wallet.sign(testnet, index, None, "ecdsa", &digests).unwrap();
+                assert_eq!(made.len(), 2);
+                for (m, d) in made.iter().zip(&digests) {
+                    assert_eq!(*m, hex::encode(sign::ecdsa(&secret, &raw(d)).unwrap()));
+                }
+            }
+            // Schnorr signatures use fresh randomness, so they are verified:
+            // the plain key's under its own x-only key, the Taproot one under
+            // the output key.
+            let plain = VerifyingKey::from_bytes(&hex::decode(&text(child, "pubkey")[2..]).unwrap()).unwrap();
+            let tweaked = sign::taproot_key(&secret, None).unwrap();
+            let output = *k256::schnorr::SigningKey::from_bytes(tweaked.as_slice()).unwrap().verifying_key();
+            for (kind, key) in [("schnorr", plain), ("taproot", output)] {
+                let first = wallet.sign(false, index, None, kind, &digests).unwrap();
+                let second = wallet.sign(false, index, None, kind, &digests).unwrap();
+                assert_ne!(first, second, "{kind} signatures use fresh randomness");
+                for (m, d) in first.iter().zip(&digests) {
+                    let signature = Signature::try_from(hex::decode(m).unwrap().as_slice()).unwrap();
+                    assert!(key.verify_prehash(&raw(d), &signature).is_ok(), "{kind} verifies");
+                }
+                let other = if kind == "schnorr" { output } else { plain };
+                let signature = Signature::try_from(hex::decode(&first[0]).unwrap().as_slice()).unwrap();
+                assert!(other.verify_prehash(&raw(&digests[0]), &signature).is_err(), "{kind} is not the other kind");
+            }
+        }
+
+        // Refusals: an unknown kind, a digest that is not 32 bytes, too many
+        // digests, an address the wallet has no key for. One bad digest in a
+        // list means no signature at all.
+        assert_eq!(wallet.sign(false, Some(0), None, "ecdsa-der", &digests).err().as_deref(), Some("malformed"));
+        assert_eq!(wallet.sign(false, Some(0), None, "ecdsa", &[digest.clone(), "11".repeat(31)]).err().as_deref(), Some("malformed"));
+        assert_eq!(wallet.sign(false, Some(0), None, "ecdsa", &["zz".repeat(32)]).err().as_deref(), Some("malformed"));
+        assert_eq!(wallet.sign(false, Some(0), None, "ecdsa", &vec![digest.clone(); MAX_DIGESTS + 1]).err().as_deref(), Some("malformed"));
+        assert_eq!(wallet.sign(false, Some(0), None, "ecdsa", &vec![digest.clone(); MAX_DIGESTS]).unwrap().len(), MAX_DIGESTS);
+        assert_eq!(wallet.sign(false, None, Some("1NotInThisWallet"), "ecdsa", &digests).err().as_deref(), Some("unknown-address"));
+        assert_eq!(wallet.public_key(false, None, None).err().as_deref(), Some("unknown-address"));
+        assert_eq!(wallet.sign(false, Some(0x8000_0000), None, "ecdsa", &digests).err().as_deref(), Some("malformed"));
+        assert!(wallet.sign(false, Some(0), None, "ecdsa", &[]).unwrap().is_empty());
+
+        // An imported key signs by its address, in the key form its address
+        // has; an uncompressed one makes no Schnorr signature.
+        for k in signs["keys"].as_array().unwrap().iter().filter(|k| k["odd_y"].as_bool().unwrap()).take(1).chain(signs["keys"].as_array().unwrap().iter().filter(|k| !k["compressed"].as_bool().unwrap())) {
+            let address = k["address_mainnet"].as_str().unwrap();
+            wallet.import_key(address, k["wif_mainnet"].as_str().unwrap()).unwrap();
+            assert_eq!(wallet.public_key(false, Some(0), Some(address)).unwrap(), k["public_key"].as_str().unwrap());
+            let made = wallet.sign(false, None, Some(address), "ecdsa", &[digest.clone()]).unwrap();
+            assert_eq!(made[0], k["digests"][0]["ecdsa"].as_str().unwrap());
+            let compressed = k["compressed"].as_bool().unwrap();
+            assert_eq!(wallet.sign(false, None, Some(address), "taproot", &[digest.clone()]).is_ok(), compressed);
+            assert_eq!(wallet.sign(false, None, Some(address), "schnorr", &[digest.clone()]).is_ok(), compressed);
+            let message = wallet.sign_message(false, None, Some(address), "FreeWallet app check").unwrap();
+            let header = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, &message).unwrap()[0];
+            assert_eq!(header >= 31, compressed);
+        }
+
+        // Locked: nothing. Locked with Auto-BTCpay on: signatures, as the
+        // payments it makes need them.
+        let before = wallet.sign(false, Some(1), None, "ecdsa", &digests).unwrap();
+        wallet.lock().unwrap();
+        assert_eq!(wallet.sign(false, Some(1), None, "ecdsa", &digests).err().as_deref(), Some("locked"));
+        assert_eq!(wallet.sign(false, Some(1), None, "taproot", &digests).err().as_deref(), Some("locked"));
+        assert_eq!(wallet.public_key(false, Some(1), None).err().as_deref(), Some("locked"));
+        assert_eq!(wallet.sign_message(false, Some(1), None, "m").err().as_deref(), Some("locked"));
+        wallet.create("a password 12", seed, None).unwrap();
+        wallet.set_autopay(true).unwrap();
+        wallet.lock().unwrap();
+        assert_eq!(wallet.sign(false, Some(1), None, "ecdsa", &digests).unwrap(), before);
+        wallet.set_autopay(false).unwrap();
+        assert_eq!(wallet.sign(false, Some(1), None, "ecdsa", &digests).err().as_deref(), Some("locked"));
     }
 
     // Writes the records test/wallet-host-records.test.cjs opens with

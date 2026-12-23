@@ -10,6 +10,7 @@ use tauri::{Url, WebviewUrl, WebviewWindowBuilder};
 
 mod art_viewer;
 mod kdf;
+mod sign;
 mod vault;
 mod wallet;
 #[cfg(feature = "test-hooks")]
@@ -56,7 +57,10 @@ pub fn run() {
             wallet::vault_set_autopay,
             wallet::vault_status,
             wallet::vault_reveal_seed,
-            wallet::vault_reveal_key
+            wallet::vault_reveal_key,
+            wallet::vault_public_key,
+            wallet::vault_sign,
+            wallet::vault_sign_message
         ]);
     #[cfg(feature = "test-hooks")]
     let builder = builder
@@ -74,6 +78,9 @@ pub fn run() {
             wallet::vault_status,
             wallet::vault_reveal_seed,
             wallet::vault_reveal_key,
+            wallet::vault_public_key,
+            wallet::vault_sign,
+            wallet::vault_sign_message,
             test_hooks::test_report,
             test_hooks::test_snapshot
         ]);

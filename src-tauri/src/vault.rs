@@ -97,7 +97,7 @@ fn to_hex(bytes: &[u8]) -> String {
     hex::encode(bytes)
 }
 
-fn random(buf: &mut [u8]) -> Result<(), VaultError> {
+pub(crate) fn random(buf: &mut [u8]) -> Result<(), VaultError> {
     getrandom::fill(buf).map_err(|_| VaultError::NoRandom)
 }
 

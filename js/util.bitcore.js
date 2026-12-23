@@ -108,6 +108,74 @@ CWPrivateKey.prototype.init = function(priv) {
   }
 }
 
+// A key that is held outside the page. publicKey is its public key (hex, in
+// the form its address uses); sign(digests) resolves to one 64-byte signature
+// (r then s) for each 32-byte digest, in order.
+var CWHostedKey = function(publicKey, sign) {
+  this.pub = bitcore.PublicKey(publicKey);
+  this.sign = sign;
+  // genKeyMap files this under the address; no private key is read from it
+  this.priv = this;
+}
+
+CWHostedKey.prototype.getAddress = function() {
+  return this.pub.toAddress(NETWORK).toString();
+}
+
+// Whether this key signs an input, by the rule bitcore's own signer uses for each input type
+CWHostedKey.prototype.signs = function(input) {
+  var Input = bitcore.Transaction.Input,
+      pub   = this.pub.toString();
+  if (input instanceof Input.PublicKeyHash) {
+    return bitcore.crypto.Hash.sha256ripemd160(this.pub.toBuffer()).toString('hex') === input.output.script.getPublicKeyHash().toString('hex');
+  }
+  if (input instanceof Input.PublicKey) {
+    return pub === input.output.script.getPublicKey().toString('hex');
+  }
+  if (input instanceof Input.MultiSig) {
+    return input.publicKeys.some(function(key) { return key.toString() === pub; });
+  }
+  throw new Error("Cannot sign an input of this type");
+}
+
+// Sign every input of tx this key signs, as tx.sign(privateKey) would: done(err)
+CWHostedKey.prototype.signInputs = function(tx, done) {
+  var self      = this,
+      Signature = bitcore.crypto.Signature,
+      BN        = bitcore.crypto.BN,
+      wanted    = [];
+  try {
+    tx.inputs.forEach(function(input, index) {
+      if (!self.signs(input)) {
+        return;
+      }
+      // bitcore gives the digest byte-reversed
+      var digest = bitcore.Transaction.Sighash.sighash(tx, Signature.SIGHASH_ALL, index, input.output.script);
+      wanted.push({index: index, digest: bitcore.deps.Buffer.from(digest).reverse()});
+    });
+  } catch (err) {
+    return done(err);
+  }
+  this.sign(wanted.map(function(w) { return w.digest; })).then(function(signatures) {
+    wanted.forEach(function(w, n) {
+      var raw   = bitcore.deps.Buffer.from(signatures[n]),
+          input = tx.inputs[w.index];
+      if (raw.length !== 64) {
+        throw new Error("Signature for input " + w.index + " is not 64 bytes");
+      }
+      // applySignature refuses a signature that does not verify
+      tx.applySignature(new bitcore.Transaction.Signature({
+        publicKey: self.pub,
+        prevTxId: input.prevTxId,
+        outputIndex: input.outputIndex,
+        inputIndex: w.index,
+        signature: new Signature({r: BN.fromBuffer(raw.slice(0, 32)), s: BN.fromBuffer(raw.slice(32))}),
+        sigtype: Signature.SIGHASH_ALL
+      }));
+    });
+  }).then(function() { done(null); }, function(err) { done(err); });
+}
+
 CWPrivateKey.prototype.getAddress = function() {
   return this.priv.toAddress(NETWORK).toString();
 }
@@ -463,11 +531,6 @@ CWBitcore.signRawTransaction = function(unsignedHex, cwPrivateKey, disableIsFull
           return key && self.indexOf(key) === idx;
         });
 
-        // sign with each key
-        keyChain.forEach(function(priv) {
-          tx.sign(priv);
-        });
-
         // disable any checks that have anything to do with the values, because we don't know the values of the inputs
         var opts = {
           disableIsFullySigned: disableIsFullySigned,
@@ -476,6 +539,27 @@ CWBitcore.signRawTransaction = function(unsignedHex, cwPrivateKey, disableIsFull
           disableDustOutputs: true,
           disableMoreOutputThanInput: true
         };
+
+        // A key that is not held here signs through its own signInputs(tx, done)
+        if (typeof cwPrivateKey.signInputs === "function") {
+          return cwPrivateKey.signInputs(tx, function(err) {
+            if (err) {
+              return cb(err);
+            }
+            var signedHex;
+            try {
+              signedHex = tx.serialize(opts);
+            } catch (e) {
+              return cb(e);
+            }
+            cb(null, signedHex);
+          });
+        }
+
+        // sign with each key
+        keyChain.forEach(function(priv) {
+          tx.sign(priv);
+        });
 
         // async.nextTick to avoid parent trycatch
         async.nextTick(function() {

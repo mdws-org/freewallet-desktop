@@ -8,9 +8,14 @@
 // what the shell last reported: whether the wallet is unlocked, whether
 // Auto-BTCpay is on, and the account's public key.
 //
-// The page still signs, and still shows the passphrase and private keys. For
-// those it borrows one secret for the length of one function call (withKey,
-// withSeed) and holds no copy afterwards.
+// Signatures are made in the shell: the page builds a transaction, sends the
+// digests to sign for one address (sign) or the text of a message
+// (signMessage), and gets signatures back. publicKey gives the key the page
+// needs to build with.
+//
+// The page still shows the passphrase and private keys. For those it borrows
+// one secret for the length of one function call (withKey, withSeed) and holds
+// no copy afterwards.
 (function (root) {
     'use strict';
 
@@ -133,13 +138,31 @@
             return WalletHost.setAutopay(false);
         },
 
-        // Whether a key can be borrowed for signing: unlocked, or locked with
-        // Auto-BTCpay on.
+        // Whether the shell signs: unlocked, or locked with Auto-BTCpay on.
         canSign: function () {
             return session.unlocked || session.autopay;
         },
 
-        // Run fn with the private key of one address on loan: key(address)
+        // The public key (hex) of one address: the wallet's own by its index,
+        // an imported one by the address itself.
+        publicKey: function (testnet, index, address) {
+            return call('vault_public_key', { testnet: !!testnet, index: index, address: address });
+        },
+
+        // Signatures (hex, 64 bytes each) by the key of one address for
+        // 32-byte digests (hex), in order. kind: 'ecdsa', 'schnorr' (BIP340
+        // with the key as it is) or 'taproot' (BIP340 with the key tweaked for
+        // its Taproot output).
+        sign: function (testnet, index, address, kind, digests) {
+            return call('vault_sign', { testnet: !!testnet, index: index, address: address, kind: kind, digests: digests });
+        },
+
+        // A Bitcoin signed message (base64) for a text.
+        signMessage: function (testnet, index, address, message) {
+            return call('vault_sign_message', { testnet: !!testnet, index: index, address: address, message: String(message) });
+        },
+
+        // Run fn with the private key of one address on loan, to show it: key(address)
         // returns it while fn runs and false at any other time. fn runs even
         // when the shell gave no key, so the caller's own error path reports it.
         withKey: function (testnet, index, address, fn) {

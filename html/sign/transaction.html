@@ -188,7 +188,7 @@ $(document).ready(function(){
                     updateTransactionStatus('success', 'Transaction successfully signed!');
                     val = tx;
                 } else {
-                    updateTransactionStatus('error', 'Error signing transaction!');
+                    updateTransactionStatus('error', signErrorText());
                     dialogMessage('<i class="fa fa-lg fa-fw fa-exclamation-circle"></i> Error(s)', 'Error while trying to sign transaction!' );
                 }
                 $('#signed-transaction').val(val);

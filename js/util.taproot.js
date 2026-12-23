@@ -185,13 +185,41 @@ var FWTaproot = (function(){
     function signTransaction(unsignedHex, prevouts, wif, network, opts){
         opts = opts || {};
         var L       = lib(),
+            keyPair = L.ECPair.fromWIF(wif, getNetwork(network)),
+            pubkey  = buf(keyPair.publicKey);
+        if(!keyPair.compressed)
+            throw new Error('Taproot signing needs a compressed key');
+        var p       = prepareTransaction(unsignedHex, prevouts, pubkey, network),
+            tweaked = p.types.indexOf('p2tr')!=-1 ? tweakPrivateKey(keyPair.privateKey, pubkey) : null;
+        return p.finish(p.digests.map(function(d, i){
+            if(d.kind=='taproot')
+                return buf(L.ecc.signSchnorr(d.digest, tweaked, opts.auxRand ? buf(opts.auxRand(i)) : randomAux()));
+            return buf(keyPair.sign(d.digest));
+        }));
+    }
+
+    /*
+     * The same transaction, for a key held somewhere else: checks every input as
+     * signTransaction does and returns the digest to sign for each one, in input
+     * order, with the kind of signature it needs ('taproot': BIP340 with the key
+     * tweaked for the output; 'ecdsa'). finish(signatures) takes one 64-byte
+     * signature per input, checks each against its digest and key, and returns
+     * what signTransaction returns.
+     *
+     * @param {string} unsignedHex composed transaction
+     * @param {Array<{script, value}>} prevouts one per input, in input order
+     * @param {Buffer|string} publicKey the key's 33-byte compressed public key
+     * @param {string|number} network 'mainnet' | 'testnet'
+     * @returns {{types: string[], digests: Array<{kind: string, digest: Buffer}>, finish: function}}
+     */
+    function prepareTransaction(unsignedHex, prevouts, publicKey, network){
+        var L       = lib(),
             net     = getNetwork(network),
             tx      = L.Transaction.fromHex(unsignedHex),
-            keyPair = L.ECPair.fromWIF(wif, net),
-            pubkey  = buf(keyPair.publicKey),
+            pubkey  = buf(publicKey),
             ALL     = L.Transaction.SIGHASH_ALL,
             DEFAULT = L.Transaction.SIGHASH_DEFAULT;
-        if(!keyPair.compressed)
+        if(pubkey.length!==33)
             throw new Error('Taproot signing needs a compressed key');
         if(!prevouts || prevouts.length!==tx.ins.length)
             throw new Error('Taproot signing needs the script and amount of every input');
@@ -213,31 +241,43 @@ var FWTaproot = (function(){
                 throw new Error('Input #' + i + ' spends an output this key does not control (' + t + '); refusing to sign');
             return t;
         });
-        var tweaked = types.indexOf('p2tr')!=-1 ? tweakPrivateKey(keyPair.privateKey, pubkey) : null,
-            outKey  = own.p2tr.slice(2);
-        types.forEach(function(t, i){
-            var input = tx.ins[i];
-            if(t=='p2tr'){
-                var h   = buf(tx.hashForWitnessV1(i, scripts, values, DEFAULT)),
-                    aux = opts.auxRand ? buf(opts.auxRand(i)) : randomAux(),
-                    sig = buf(L.ecc.signSchnorr(h, tweaked, aux));
-                if(!L.ecc.verifySchnorr(h, outKey, sig))
-                    throw new Error('Taproot signature check failed on input #' + i);
-                input.script  = L.Buffer.alloc(0);
-                input.witness = [sig];
-            } else if(t=='p2wpkh'){
-                var h2   = buf(tx.hashForWitnessV0(i, own.p2pkh, values[i], ALL)),
-                    sig2 = L.script.signature.encode(buf(keyPair.sign(h2)), ALL);
-                input.script  = L.Buffer.alloc(0);
-                input.witness = [buf(sig2), pubkey];
-            } else {
-                var h3   = buf(tx.hashForSignature(i, own.p2pkh, ALL)),
-                    sig3 = L.script.signature.encode(buf(keyPair.sign(h3)), ALL);
-                input.script  = buf(L.script.compile([buf(sig3), pubkey]));
-                input.witness = [];
-            }
-        });
-        return { hex: tx.toHex(), txid: tx.getId(), types: types };
+        var outKey  = own.p2tr.slice(2),
+            digests = types.map(function(t, i){
+                if(t=='p2tr')
+                    return { kind: 'taproot', digest: buf(tx.hashForWitnessV1(i, scripts, values, DEFAULT)) };
+                if(t=='p2wpkh')
+                    return { kind: 'ecdsa', digest: buf(tx.hashForWitnessV0(i, own.p2pkh, values[i], ALL)) };
+                return { kind: 'ecdsa', digest: buf(tx.hashForSignature(i, own.p2pkh, ALL)) };
+            });
+        function finish(signatures){
+            if(!signatures || signatures.length!==types.length)
+                throw new Error('Signing needs one signature for every input');
+            types.forEach(function(t, i){
+                var input = tx.ins[i],
+                    sig   = buf(signatures[i]);
+                if(sig.length!==64)
+                    throw new Error('Signature for input #' + i + ' is not 64 bytes');
+                if(t=='p2tr'){
+                    if(!L.ecc.verifySchnorr(digests[i].digest, outKey, sig))
+                        throw new Error('Taproot signature check failed on input #' + i);
+                    input.script  = L.Buffer.alloc(0);
+                    input.witness = [sig];
+                    return;
+                }
+                if(!L.ecc.verify(digests[i].digest, pubkey, sig))
+                    throw new Error('Signature check failed on input #' + i);
+                var encoded = buf(L.script.signature.encode(sig, ALL));
+                if(t=='p2wpkh'){
+                    input.script  = L.Buffer.alloc(0);
+                    input.witness = [encoded, pubkey];
+                } else {
+                    input.script  = buf(L.script.compile([encoded, pubkey]));
+                    input.witness = [];
+                }
+            });
+            return { hex: tx.toHex(), txid: tx.getId(), types: types };
+        }
+        return { types: types, digests: digests, finish: finish };
     }
 
     // BIP341 tapleaf hash of a script (leaf version 0xc0 unless given)
@@ -276,24 +316,49 @@ var FWTaproot = (function(){
     function signEnvelopeReveal(env, wif, network, opts){
         opts = opts || {};
         var L       = lib(),
-            net     = getNetwork(network),
-            keyPair = L.ECPair.fromWIF(wif, net),
+            keyPair = L.ECPair.fromWIF(wif, getNetwork(network)),
             pubkey  = buf(keyPair.publicKey),
+            secret  = buf(keyPair.privateKey);
+        if(!keyPair.compressed)
+            throw new Error('Taproot envelope needs a compressed source key');
+        var p = prepareEnvelopeReveal(env, pubkey, network);
+        if(p.kind=='taproot')
+            secret = tweakPrivateKey(secret, pubkey);
+        return p.finish(buf(L.ecc.signSchnorr(p.digest, secret, opts.auxRand ? buf(opts.auxRand(0)) : randomAux())));
+    }
+
+    /*
+     * The same reveal, for a key held somewhere else: makes every check
+     * signEnvelopeReveal makes and returns the digest to sign with the kind of
+     * BIP340 signature it needs ('schnorr': the source key as it is, for a Segwit
+     * source; 'taproot': the key tweaked for its Taproot output, for a Taproot
+     * source). finish(signature) checks the 64-byte signature and returns what
+     * signEnvelopeReveal returns.
+     *
+     * @param {object} env  as for signEnvelopeReveal
+     * @param {Buffer|string} publicKey the source key's 33-byte compressed public key
+     * @param {string|number} network
+     * @returns {{kind: string, digest: Buffer, finish: function}}
+     */
+    function prepareEnvelopeReveal(env, publicKey, network){
+        var L       = lib(),
+            net     = getNetwork(network),
+            pubkey  = buf(publicKey),
             script  = buf(env.envelopeScript),
             lock    = buf(env.lockScript),
             value   = env.value,
             want    = buf(env.revealPubkey).toString('hex'),
-            xonly   = toXOnly(pubkey),
-            secret  = buf(keyPair.privateKey);
-        if(!keyPair.compressed)
+            kind    = 'schnorr';
+        if(pubkey.length!==33)
             throw new Error('Taproot envelope needs a compressed source key');
+        var xonly = toXOnly(pubkey);
         // The API uses the source key: the plain key for a Segwit source, the Taproot output key (its witness program) for a Taproot source
         if(want!==xonly.toString('hex')){
             var outKey = outputScriptFromPubkey(pubkey, network).slice(2);
             if(want!==outKey.toString('hex'))
                 throw new Error('Envelope reveal key is not this address\'s key');
-            xonly  = outKey;
-            secret = tweakPrivateKey(secret, pubkey);
+            xonly = outKey;
+            kind  = 'taproot';
         }
         // Envelope must be OP_FALSE OP_IF ... OP_ENDIF <our x-only key> OP_CHECKSIG
         var tail = L.Buffer.concat([L.Buffer.from([0x68, 0x20]), xonly, L.Buffer.from([0xac])]);
@@ -321,19 +386,23 @@ var FWTaproot = (function(){
         reveal.ins[0].hash  = buf(commit.getHash());
         reveal.ins[0].index = vout;
         var leaf = tapleafHash(script, 0xc0),
-            h    = buf(reveal.hashForWitnessV1(0, [lock], [value], L.Transaction.SIGHASH_DEFAULT, leaf)),
-            aux  = opts.auxRand ? buf(opts.auxRand(0)) : randomAux(),
-            sig  = buf(L.ecc.signSchnorr(h, secret, aux));
-        if(!L.ecc.verifySchnorr(h, xonly, sig))
-            throw new Error('Envelope reveal signature check failed');
-        reveal.ins[0].script  = L.Buffer.alloc(0);
-        reveal.ins[0].witness = [sig, script, controlBlock];
-        return { hex: reveal.toHex(), txid: reveal.getId(), commitTxid: commit.getId(), commitVout: vout };
+            h    = buf(reveal.hashForWitnessV1(0, [lock], [value], L.Transaction.SIGHASH_DEFAULT, leaf));
+        function finish(signature){
+            var sig = buf(signature);
+            if(sig.length!==64 || !L.ecc.verifySchnorr(h, xonly, sig))
+                throw new Error('Envelope reveal signature check failed');
+            reveal.ins[0].script  = L.Buffer.alloc(0);
+            reveal.ins[0].witness = [sig, script, controlBlock];
+            return { hex: reveal.toHex(), txid: reveal.getId(), commitTxid: commit.getId(), commitVout: vout };
+        }
+        return { kind: kind, digest: h, finish: finish };
     }
 
     return {
         tapleafHash: tapleafHash,
         signEnvelopeReveal: signEnvelopeReveal,
+        prepareEnvelopeReveal: prepareEnvelopeReveal,
+        prepareTransaction: prepareTransaction,
         getNetwork: getNetwork,
         toXOnly: toXOnly,
         tapTweak: tapTweak,

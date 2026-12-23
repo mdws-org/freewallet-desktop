@@ -237,3 +237,35 @@ test('addresses derived from the public account node are the ones the seed gives
     }
     assert.ok(checked >= 60);
 });
+
+test('an unlock that a lock overtook leaves the page locked, as the shell is', async () => {
+    const release = [];
+    const { H } = load(() => new Promise((r) => release.push(r)));
+    for (const start of [() => H.open('pw', '{}'), () => H.create('pw', 'a1b2', null)]) {
+        const pending = start();
+        H.lock();
+        await settle();
+        release.shift()(OPENED);
+        await pending;
+        assert.equal(H.session.unlocked, false);
+        assert.equal(H.session.account, null);
+        assert.deepEqual(H.session.imported, []);
+        release.shift()(null);
+        await settle();
+    }
+    // An unlock made after the lock still opens.
+    const later = H.open('pw', '{}');
+    await settle();
+    release.shift()(OPENED);
+    await later;
+    assert.equal(H.session.unlocked, true);
+});
+
+test('once: work that throws does not block the next press', async () => {
+    const { H } = load();
+    assert.throws(() => H.once(() => { throw new Error('bad legacy data'); }), /bad legacy data/);
+    assert.equal(H.isBusy(), false);
+    let ran = 0;
+    H.once(() => { ran++; return Promise.resolve(); });
+    assert.equal(ran, 1);
+});

@@ -20,6 +20,7 @@
         tail = Promise.resolve(),
         loanedKeys = {},
         loanedSeed = null,
+        locks = 0,
         busy = false;
 
     function nothing() {}
@@ -32,6 +33,16 @@
             sent = tail.then(run);
         tail = sent.then(nothing, nothing);
         return sent;
+    }
+
+    // The answer to an unlock sets the session, unless a lock was made while
+    // the unlock was under way: that lock reaches the shell next and the page
+    // stays locked with it.
+    function opening() {
+        var before = locks;
+        return function (r) {
+            return before === locks ? opened(r) : r;
+        };
     }
 
     function opened(r) {
@@ -58,13 +69,13 @@
         // autopay }; record is a re-keyed record to store, or null. Rejects
         // with 'wrong-password', 'malformed' or 'damaged'.
         open: function (password, record) {
-            return call('vault_open', { password: password, record: record || '' }).then(opened);
+            return call('vault_open', { password: password, record: record || '' }).then(opening());
         },
 
         // Make and open a wallet record for a seed. importedJson carries the
         // imported keys of a wallet brought over from the legacy format.
         create: function (password, seedHex, importedJson) {
-            return call('vault_create', { password: password, seedHex: seedHex, importedJson: importedJson || null }).then(opened);
+            return call('vault_create', { password: password, seedHex: seedHex, importedJson: importedJson || null }).then(opening());
         },
 
         // Whether a password opens a record. Changes nothing.
@@ -90,6 +101,7 @@
         },
 
         lock: function () {
+            locks++;
             forgetSession();
             return call('vault_lock');
         },
@@ -171,7 +183,12 @@
             if (busy) return;
             busy = true;
             var done = function () { busy = false; };
-            work().then(done, done);
+            try {
+                work().then(done, done);
+            } catch (e) {
+                done();
+                throw e;
+            }
         },
         isBusy: function () {
             return busy;

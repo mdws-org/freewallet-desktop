@@ -36,6 +36,7 @@
  *       Needs network access.
  */
 import { execFileSync, spawn } from 'node:child_process';
+import { createHash, createPublicKey, verify as verifySignature } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync, mkdtempSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -53,6 +54,25 @@ const TAURI_ARGS = ['-NSAppSleepDisabled', 'YES'];
 // interval that calls into the app was never suspended in testing (an empty
 // interval was), so each test script keeps one; its "hb" lines are dropped.
 const HEARTBEAT = "setInterval(function () { window.__TAURI_INTERNALS__.invoke('test_report', { text: 'hb' }); }, 1000);";
+
+// Whether a Bitcoin signed-message signature (base64, 65 bytes: a header byte,
+// r, s) is valid for a message under a compressed secp256k1 public key (hex).
+// The bundled bitcore-message cannot say: its verify() throws on every
+// signature with the bundled bitcore-lib.
+function messageSignatureVerifies(message, signatureBase64, publicKeyHex) {
+  const sig = Buffer.from(signatureBase64 || '', 'base64');
+  const point = Buffer.from(publicKeyHex || '', 'hex');
+  if (sig.length !== 65 || point.length !== 33) return false;
+  const magic = Buffer.from('Bitcoin Signed Message:\n');
+  const text = Buffer.from(message);
+  if (text.length >= 253) throw new Error('message too long for this check');
+  const once = createHash('sha256').update(Buffer.concat([Buffer.from([magic.length]), magic, Buffer.from([text.length]), text])).digest();
+  // SubjectPublicKeyInfo for an EC key on secp256k1 holding the compressed point.
+  const spki = Buffer.concat([Buffer.from('3036301006072a8648ce3d020106052b8104000a032200', 'hex'), point]);
+  const key = createPublicKey({ key: spki, format: 'der', type: 'spki' });
+  // verify hashes its input once more: the signed digest is the double hash.
+  return verifySignature('sha256', once, { key, dsaEncoding: 'ieee-p1363' }, sig.subarray(1));
+}
 
 function macosBinary(app) {
   const plist = readFileSync(join(app, 'Contents/Info.plist'), 'utf8');
@@ -210,9 +230,13 @@ function tauriScript(params) {
             rep('created addresses=' + FW.WALLET_ADDRESSES.length + ' same=' + (list === P.addressList) + ' taproot same=' + (taproot === P.taproot)
               + ' unlocked=' + isWalletUnlocked() + ' iter=' + readVault().crypto.iter + ' page ' + held());
             // The current password as the backup dialog checks it before replacing a wallet.
+            // The second check waits for the first to be over: a check made
+            // while one is under way is dropped, as a second button press is.
             checkWalletPassword(P.walletPass, function () {
-              checkWalletPassword('not ' + P.walletPass, function () { rep('check password right=true wrong=true'); again(); },
-                function () { rep('check password right=true wrong=false'); again(); });
+              setTimeout(function () {
+                checkWalletPassword('not ' + P.walletPass, function () { rep('check password right=true wrong=true'); again(); },
+                  function () { rep('check password right=true wrong=false'); again(); });
+              }, 300);
             }, function () { rep('check password right=false'); again(); });
           });
         });
@@ -320,13 +344,13 @@ function tauriScript(params) {
             rep('imported addr0=' + getWalletAddress(0) + ' selected=' + ls.getItem('walletAddress'));
             // Sign a message and read the key the way the signing code does;
             // the key is gone from the page once that code has returned. The
-            // signing nonce is random, so the signature is verified against
-            // the address, as is the one the NW.js build made.
+            // signature goes out with the first address's public key, for
+            // tauri() to verify.
             withAddressKey('mainnet', addr0, function () {
               try {
-                var sig = signMessage('mainnet', addr0, P.message).toString(), msg = bc.Message(P.message);
-                rep('sign verifies=' + msg.verify(addr0, sig) + ' nwjs verifies=' + msg.verify(addr0, P.sig) + ' other address=' + msg.verify(P.addrs[1], sig)
-                  + ' key same=' + (getPrivateKey('mainnet', addr0) === P.wif0));
+                rep('signature ' + signMessage('mainnet', addr0, P.message).toString());
+                rep('pubkey0 ' + walletAddressPublicKey(0, window.bc.Networks.livenet).toString());
+                rep('sign key same=' + (getPrivateKey('mainnet', addr0) === P.wif0));
               } catch (e) { rep('error sign ' + e); }
             });
             drained(function () {
@@ -399,7 +423,7 @@ function tauriScript(params) {
         var importKey = function () {
           // A private key made here for the test: imported, kept across a lock,
           // readable for signing, then removed with its address.
-          var wif = new bc.PrivateKey().toWIF(), a = addWalletPrivkey(wif);
+          var wif = new window.bc.PrivateKey().toWIF(), a = addWalletPrivkey(wif);
           until(function () { return WalletHost.session.imported.indexOf(a) !== -1; }, function (stored) {
             rep('import stored=' + stored + ' page ' + held());
             lockWallet();
@@ -478,6 +502,12 @@ async function tauri(app, nwResult) {
       });
     });
     if (saved) lines.push('saved mode=' + (statSync(saved).mode & 0o777).toString(8) + ' samePath=' + (saved === savePath));
+    // The signing nonce is random, so the two builds' signatures differ; each
+    // must verify under the public key the page derived for the first address.
+    const sig = (lines.find((l) => l.startsWith('signature ')) || '').slice(10);
+    const pub = (lines.find((l) => l.startsWith('pubkey0 ')) || '').slice(8);
+    lines.push('sign verifies=' + messageSignatureVerifies(SIGN_MESSAGE, sig, pub) + ' nwjs verifies=' + messageSignatureVerifies(SIGN_MESSAGE, r.sig, pub)
+      + ' other message=' + messageSignatureVerifies(SIGN_MESSAGE + '.', sig, pub));
   } finally {
     child.kill();
     rmSync(dir, { recursive: true, force: true });
@@ -491,7 +521,8 @@ async function tauri(app, nwResult) {
     'wrong password open=false pure=0',
     'unlock open=true page seed=false key=false keys=0',
     'unlock pure=0',
-    'sign verifies=true nwjs verifies=true other address=false key same=true',
+    'sign key same=true',
+    'sign verifies=true nwjs verifies=true other message=false',
     'after sign key=false page seed=false key=false keys=0',
     'private key dialog same=true after key=false',
     'passphrase dialog same=true after seed=null',

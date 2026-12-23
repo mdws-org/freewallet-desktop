@@ -1,0 +1,14 @@
+[
+  {
+    "keys_json": "{\"1ExampleAddress\":\"an imported key\"}",
+    "password": "a password 12",
+    "record": "{\"v\":2,\"crypto\":{\"v\":2,\"kdf\":\"pbkdf2-sha256\",\"iter\":600000,\"salt\":\"b96c25b3902147cd12dcad2f2feddebc\",\"verifier\":\"aac083ca09a3cf805f5513ccd63f45c29551e8fa28a7bfc04949c1c537738b05\"},\"wallet\":\"{\\\"v\\\":2,\\\"iv\\\":\\\"6b83bbb3d0b6864067c4e34eae700446\\\",\\\"ct\\\":\\\"qSw06KqrcHQBOH7MzPQE4Sca9v4R+0kDSzqR1qpVZWTFYAkJ2dybfJgtHuHiDPnF\\\",\\\"mac\\\":\\\"f7ef6e6d4fe89d0ca31f357cd03b562aaf9d6d36f67fe9a53bcc76b395cb940b\\\"}\",\"keys\":\"{\\\"v\\\":2,\\\"iv\\\":\\\"83076a5fb04f5b4b4d4a90c77f598506\\\",\\\"ct\\\":\\\"FBS4YuCxtFewjX2GOY4V+sIP0nqXyM745yuqLvH9S8mciIFM7q6ofRxPLJcOsDik\\\",\\\"mac\\\":\\\"d2a8f9d21c7bab301d4ba53959bea1d1773d8c71fbc1330994c93a9792004962\\\"}\"}",
+    "seed": "bf8f308e4191144e07fc210a009c6238"
+  },
+  {
+    "keys_json": "{\"1ExampleAddress\":\"an imported key\"}",
+    "password": "pässwörd ünïcode 34",
+    "record": "{\"v\":2,\"crypto\":{\"v\":2,\"kdf\":\"pbkdf2-sha256\",\"iter\":600000,\"salt\":\"88bf4a2609aefddeee6d0a600f56bc86\",\"verifier\":\"7e03327b671210a3a3d6ff60dca42ab8b5f583736d143d33adbd6dbf98977da3\"},\"wallet\":\"{\\\"v\\\":2,\\\"iv\\\":\\\"eaebbe459c766b3fef08a8c5c92fc1a0\\\",\\\"ct\\\":\\\"q/egOmo8ZhMIKoF11y10H0ns7Ch7CymFhrABDPfmnZReEjgN2mutJdoApr4G1XAt\\\",\\\"mac\\\":\\\"b139d767365de5d47e36d2ec6edcd4d36dc883b720292e282a3dea0d91ffebf3\\\"}\",\"keys\":\"{\\\"v\\\":2,\\\"iv\\\":\\\"6e4b1e049a0caf0f3c8214e10236e6e3\\\",\\\"ct\\\":\\\"MvCNZyHqO2oG6RLi5P4OBp9kawufITomdIPK+ld0tLgfpLp2lIkgkIOuQjOrot5+\\\",\\\"mac\\\":\\\"d634e4c6c714f016119c03ba658f98ce369bbcbb35605a05a03ef533f6467bd0\\\"}\"}",
+    "seed": "11ad2aae256d231c6ae66fc26103f925"
+  }
+]

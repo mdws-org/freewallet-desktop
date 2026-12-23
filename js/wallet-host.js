@@ -13,9 +13,11 @@
 // (signMessage), and gets signatures back. publicKey gives the key the page
 // needs to build with.
 //
-// The page still shows the passphrase and private keys. For those it borrows
-// one secret for the length of one function call (withKey, withSeed) and holds
-// no copy afterwards.
+// The page shows the passphrase and a private key when the user asks to view
+// one. It asks for the wallet password each time and sends it with the request
+// (revealSeed, revealKey); the shell answers only for the right password. A
+// private key to import is sent as typed (importKey): the shell reads it and
+// says which address it belongs to.
 (function (root) {
     'use strict';
 
@@ -23,8 +25,6 @@
         active = !!internals && typeof internals.invoke === 'function',
         session = { unlocked: false, autopay: false, account: null, imported: [] },
         tail = Promise.resolve(),
-        loanedKeys = {},
-        loanedSeed = null,
         locks = 0,
         busy = false;
 
@@ -62,8 +62,6 @@
         session.unlocked = false;
         session.account = null;
         session.imported = [];
-        loanedKeys = {};
-        loanedSeed = null;
     }
 
     var WalletHost = {
@@ -92,10 +90,15 @@
         setPassword: function (currentPassword, newPassword, record) {
             return call('vault_set_password', { currentPassword: currentPassword, newPassword: newPassword, record: record || '' });
         },
-        importKey: function (address, wif) {
-            return call('vault_import_key', { address: address, wif: wif }).then(function (record) {
-                if (session.imported.indexOf(address) === -1) session.imported.push(address);
-                return record;
+        // Add a private key as the user typed it (wallet import format, with
+        // 'p2wpkh:' in front for its segwit address). Resolves to { address,
+        // record }: the address the shell filed it under on that network, and
+        // the record to store. Rejects with 'malformed' for text that is not
+        // a key.
+        importKey: function (key, testnet) {
+            return call('vault_import_key', { key: String(key), testnet: !!testnet }).then(function (r) {
+                if (session.imported.indexOf(r.address) === -1) session.imported.push(r.address);
+                return r;
             });
         },
         removeKey: function (address) {
@@ -162,42 +165,17 @@
             return call('vault_sign_message', { testnet: !!testnet, index: index, address: address, message: String(message) });
         },
 
-        // Run fn with the private key of one address on loan, to show it: key(address)
-        // returns it while fn runs and false at any other time. fn runs even
-        // when the shell gave no key, so the caller's own error path reports it.
-        withKey: function (testnet, index, address, fn) {
-            return call('vault_reveal_key', { testnet: !!testnet, index: index, address: address }).then(function (wif) {
-                loanedKeys[address] = wif;
-            }, function (e) {
-                console.log('wallet host: no key:', e);
-            }).then(function () {
-                try {
-                    fn();
-                } finally {
-                    delete loanedKeys[address];
-                }
-            });
-        },
-        key: function (address) {
-            return Object.prototype.hasOwnProperty.call(loanedKeys, address) ? loanedKeys[address] : false;
+        // The private key of one address (wallet import format), to show it.
+        // password is the wallet password as just typed. Rejects with
+        // 'wrong-password', 'locked' or 'unknown-address'. Nothing here keeps
+        // the answer.
+        revealKey: function (password, testnet, index, address) {
+            return call('vault_reveal_key', { password: String(password), testnet: !!testnet, index: index, address: address });
         },
 
         // The same for the seed (hex), for the passphrase dialog.
-        withSeed: function (fn) {
-            return call('vault_reveal_seed').then(function (seed) {
-                loanedSeed = seed;
-            }, function (e) {
-                console.log('wallet host: no seed:', e);
-            }).then(function () {
-                try {
-                    fn();
-                } finally {
-                    loanedSeed = null;
-                }
-            });
-        },
-        seed: function () {
-            return loanedSeed;
+        revealSeed: function (password) {
+            return call('vault_reveal_seed', { password: String(password) });
         },
 
         // Run work (a function returning a promise) unless an earlier one is

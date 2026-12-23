@@ -601,17 +601,6 @@ function addressIndex( address ){
     return index;
 }
 
-// Run fn where getPrivateKey can give the key of an address, to show it. The
-// page reads it from its own session; under the shell the key is borrowed for
-// the length of fn, so fn must read it before it returns.
-function withAddressKey( network, address, fn ){
-    if(!WalletHost.active){
-        fn();
-        return;
-    }
-    WalletHost.withKey(network=='testnet', addressIndex(address), address, fn);
-}
-
 // The key of an address as the shell holds it. Resolves to its public key
 // (33 bytes, or 65 for an imported key whose address is of that form) and
 // sign(kind, digests), which resolves to one 64-byte signature for each
@@ -681,14 +670,6 @@ function noteSignError( e ){
 // What to tell the user when a transaction was not signed
 function signErrorText(){
     return 'Error signing transaction!' + (FW.SIGN_ERROR ? ' ' + FW.SIGN_ERROR : '');
-}
-
-// Run fn where getWalletPassphrase can give the passphrase.
-function withWalletSeed( fn ){
-    if(WalletHost.active)
-        WalletHost.withSeed(fn);
-    else
-        fn();
 }
 
 // Whether a password is the wallet's: yes or no runs with the answer.
@@ -967,9 +948,10 @@ function isWalletUnlocked(){
     return ss.getItem('wallet')!==null && !!FW.WALLET_ENCKEY;
 }
 
-// Get 12-word passphrase. Under the shell it can be read inside withWalletSeed.
-function getWalletPassphrase(){
-    var w = WalletHost.active ? WalletHost.seed() : getWallet(),
+// Get 12-word passphrase: of the seed given (hex), or of the wallet the page
+// holds. Under the shell the page holds none.
+function getWalletPassphrase( seed ){
+    var w = (typeof seed==='string') ? seed : (WalletHost.active ? false : getWallet()),
         p = false;
     if(w){
         // Counterwallet's Mnemonic wordlist
@@ -1133,11 +1115,79 @@ function setWalletNetwork(network, load=false){
 }
 
 // Handle adding private key to wallet
+// List an address as imported, unless the wallet lists it already. Returns
+// whether it was added.
+function addImportedAddress(address){
+    var net   = FW.WALLET_NETWORK,
+        found = false,
+        cnt   = 0;
+    FW.WALLET_ADDRESSES.forEach(function(item){
+        if(item.address==address)
+            found = true;
+        if(item.network==net && item.type==2)
+            cnt++;
+    });
+    if(found)
+        return false;
+    addWalletAddress((net==2) ? 'testnet' : 'mainnet', address, 'Imported Address #' + (cnt + 1), 2, null);
+    // Save wallet addresses info to disk
+    localStorage.setItem('walletAddresses', JSON.stringify(FW.WALLET_ADDRESSES));
+    return true;
+}
+
+// Import private keys as typed, one per entry. done runs with the number that
+// were not keys and, when the wallet could not store one, the reason.
+function importPrivateKeys(keys, done){
+    var bad = 0;
+    if(!WalletHost.active){
+        keys.forEach(function(key){
+            if(!addWalletPrivkey(key))
+                bad++;
+        });
+        done(bad, false);
+        return;
+    }
+    // The shell reads each key, keeps it and says which address it is for
+    var testnet = (FW.WALLET_NETWORK==2),
+        failed  = false,
+        i       = 0;
+    WalletHost.once(function(){
+        return new Promise(function(resolve){
+            var next = function(){
+                if(i===keys.length){
+                    resolve();
+                    done(bad, failed);
+                    return;
+                }
+                WalletHost.importKey(keys[i++], testnet).then(hostImportedKey, function(e){
+                    if(e==='malformed')
+                        bad++;
+                    else
+                        failed = e;
+                }).then(next, next);
+            };
+            next();
+        });
+    });
+}
+
+// The shell filed a key under r.address and wrote r.record with it
+function hostImportedKey(r){
+    var listed = FW.WALLET_ADDRESSES.filter(function(item){ return item.address==r.address; })[0];
+    storeVaultRecord(r.record);
+    // An address the wallet lists as its own or watches stays as it is, without the key
+    if(listed && listed.type!=2)
+        return WalletHost.removeKey(r.address).then(storeVaultRecord);
+    addImportedAddress(r.address);
+}
+
+// Add a private key to a wallet the page holds itself, and return its address
 function addWalletPrivkey(key){
-    // Verify that the private key is added
+    // Under the shell a key goes to the shell unread (importPrivateKeys)
+    if(WalletHost.active)
+        return false;
     var net     = FW.WALLET_NETWORK,                // Numeric
         network = (net==2) ? 'testnet' : 'mainnet', // Text
-        ls      = localStorage,
         n       = false,
         address = false,
         sanitizedKey = key.replace('p2wpkh:', '');
@@ -1155,34 +1205,11 @@ function addWalletPrivkey(key){
     } catch (e){
         console.log('error : ',e);
     }
-    // Add wallet to address
-    if(address){
-        // Check if the address has alreaday been added to the list
-        var found = false,
-            cnt   = 0;
-        FW.WALLET_ADDRESSES.forEach(function(item){
-            if(item.address==address)
-                found = true;
-            if(item.network==net && item.type==2)
-                cnt++;
-        });
-        if(!found){
-            // Add the address to the wallet 
-            addWalletAddress(network, address, 'Imported Address #' + (cnt + 1), 2, null);
-            // Save wallet addresses info to disk
-            ls.setItem('walletAddresses', JSON.stringify(FW.WALLET_ADDRESSES));
-            if(WalletHost.active){
-                // The shell keeps the key and writes the record that holds it
-                WalletHost.importKey(address, sanitizedKey).then(storeVaultRecord, function(e){
-                    dialogMessage(null, 'The private key could not be saved (' + e + '). Unlock the wallet and import it again.', true);
-                });
-            } else {
-                // Add address and private key to keys array
-                FW.WALLET_KEYS[address] = sanitizedKey;
-                // Re-encrypt the wallet under the current session key
-                persistWallet();
-            }
-        }
+    if(address && addImportedAddress(address)){
+        // Add address and private key to keys array
+        FW.WALLET_KEYS[address] = sanitizedKey;
+        // Re-encrypt the wallet under the current session key
+        persistWallet();
     }
     return address;
 }
@@ -2309,13 +2336,9 @@ function getPublicKey(network, address){
 function getPrivateKey(network, address, prepend=false){
     var prependStr = 'p2wpkh:',
         priv   = false;
-    // Under the shell the key is on loan from it (see withAddressKey)
-    if(WalletHost.active){
-        priv = WalletHost.key(address);
-        if(priv && prepend && isBech32(address) && !FWTaproot.isTaprootAddress(address))
-            priv = prependStr + priv;
-        return priv;
-    }
+    // Under the shell no private key is in the page
+    if(WalletHost.active)
+        return false;
     var wallet = getWallet(),
         net    = (network=='testnet') ? 'testnet' : 'livenet';
     // Check any we have a match in imported addresses
@@ -5007,23 +5030,78 @@ function dialogViewPrivateKey(address){
         dialogMessage('Wallet Locked!', 'You will need to unlock your wallet before you can view the private key', true);
         return;
     }
-    withAddressKey((FW.WALLET_NETWORK==2) ? 'testnet' : 'mainnet', address, function(){
-        showPrivateKey(address);
+    var net = (FW.WALLET_NETWORK==2) ? 'testnet' : 'mainnet';
+    if(!WalletHost.active){
+        showPrivateKey(address, getPrivateKey(net, address, true));
+        return;
+    }
+    // The shell gives the key for the wallet password, typed for this view
+    dialogSecretPassword('the private key of ' + address, function(pass){
+        return WalletHost.revealKey(pass, net=='testnet', addressIndex(address), address);
+    }, function(wif){
+        var segwit = isBech32(address) && !FWTaproot.isTaprootAddress(address);
+        showPrivateKey(address, (segwit ? 'p2wpkh:' : '') + wif);
     });
 }
 
-// The private key dialog itself. The key is read while this runs.
-function showPrivateKey(address){
+// Ask for the wallet password before a secret is shown. reveal(password)
+// returns a promise for the secret; show runs with it once the password was right.
+function dialogSecretPassword( what, reveal, show ){
+    var refusals = {
+        'wrong-password': 'Invalid password',
+        'locked': 'Your wallet is locked.',
+        'unknown-address': 'This wallet has no key for that address.'
+    };
+    BootstrapDialog.show({
+        type: 'type-default',
+        title: '<i class="fa fa-lg fa-fw fa-lock"></i> Enter wallet password',
+        cssClass: 'btc-wallet-password',
+        closeByBackdrop: false,
+        message: function(dialog){
+            var msg = $('<div></div>');
+            msg.append('<input name="wallet_password" type="text" class="form-control"  placeholder="Enter Password" autocomplete="off" style="-webkit-text-security: disc;"/>');
+            msg.append($('<p class="justify no-bottom-margin" style="margin-top: 10px;"></p>').text('Enter your wallet password to view ' + what + '.'));
+            return msg;
+        },
+        onshown: function(dialog){
+            dialog.getModalBody().find('[name="wallet_password"]').focus();
+        },
+        buttons:[{
+            label: 'Cancel',
+            icon: 'fa fa-lg fa-fw fa-thumbs-down',
+            cssClass: 'btn-danger',
+            action: function(dialog){
+                dialog.close();
+            }
+        },{
+            label: 'Ok',
+            icon: 'fa fa-lg fa-fw fa-thumbs-up',
+            cssClass: 'btn-success',
+            hotkey: 13,
+            action: function(dialog){
+                var pass = dialog.getModalBody().find('[name="wallet_password"]').val();
+                WalletHost.once(function(){
+                    return reveal(pass).then(function(secret){
+                        dialog.close();
+                        show(secret);
+                    }, function(reason){
+                        dialogMessage(null, refusals[reason] || 'The wallet could not show it (' + reason + ').', true);
+                    });
+                });
+            }
+        }]
+    });
+}
+
+// The private key dialog itself
+function showPrivateKey(address, key){
     BootstrapDialog.show({
         type: 'type-default',
         cssClass: 'dialog-view-privkey',
         closeByBackdrop: false,
         title: '<i class="fa fa-lg fa-fw fa-user-secret"></i> Private Key for ' + address,
         message: function(dialog){
-            var msg  = $('<div class=""></div>'),
-                net  = (FW.WALLET_NETWORK==2) ? 'testnet' : 'mainnet';
-                addr = (address) ? address : FW.WALLET_ADDRESS,
-                key  = getPrivateKey(net, addr, true);
+            var msg  = $('<div class=""></div>');
             msg.append('<div style="margin-top:10px" class="btc-wallet-blackbox">' + key + '</div>');
             msg.append('<div class="alert alert-danger fade in center bold">' +
                             '<h3>Write this private key down and keep it safe!</h3>' +
@@ -5348,11 +5426,20 @@ function dialogPassphrase(){
     // The seed is shown in cleartext: gated here as well as at the caller.
     if(dialogCheckLocked('view your wallet passphrase'))
         return;
-    withWalletSeed(showWalletPassphrase);
+    if(!WalletHost.active){
+        showWalletPassphrase(getWalletPassphrase());
+        return;
+    }
+    // The shell gives the seed for the wallet password, typed for this view
+    dialogSecretPassword('your wallet passphrase', function(pass){
+        return WalletHost.revealSeed(pass);
+    }, function(seed){
+        showWalletPassphrase(getWalletPassphrase(seed));
+    });
 }
 
-// The passphrase dialog itself. The passphrase is read while this runs.
-function showWalletPassphrase(){
+// The passphrase dialog itself
+function showWalletPassphrase(passphrase){
     BootstrapDialog.show({
         type: 'type-default',
         cssClass: 'dialog-view-passphrase',
@@ -5361,7 +5448,7 @@ function showWalletPassphrase(){
         message: function(dialog){
             var msg = $('<div></div>');
             msg.append('<p>Your twelve-word wallet passphrase is shown in the black box below.</p>');
-            msg.append('<div class="btc-wallet-passphrase">' + getWalletPassphrase() + '</div>');
+            msg.append('<div class="btc-wallet-passphrase">' + passphrase + '</div>');
             msg.append('<div class="alert alert-danger fade in center bold">' +
                             '<h3>Write your passphrase down and keep it safe!</h3>' +
                             '<ul>' +

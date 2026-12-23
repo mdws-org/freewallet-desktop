@@ -277,8 +277,8 @@ function tauriScript(params) {
   // Sign every fixed transaction and envelope the NW.js build signed, through
   // the shell, and report each against that build's result.
   var signChecks = function (next) {
-    // What the page asks of the shell meanwhile: signatures, and no private key on loan.
-    var asked = { withKey: 0, sign: 0, publicKey: 0 }, real = {};
+    // What the page asks of the shell meanwhile: signatures, and no private key.
+    var asked = { revealKey: 0, sign: 0, publicKey: 0 }, real = {};
     Object.keys(asked).forEach(function (name) {
       real[name] = WalletHost[name];
       WalletHost[name] = function () { asked[name]++; return real[name].apply(WalletHost, arguments); };
@@ -306,7 +306,7 @@ function tauriScript(params) {
     };
     var finish = function () {
       Object.keys(asked).forEach(function (name) { WalletHost[name] = real[name]; });
-      rep('sign keys borrowed=' + asked.withKey + ' shell signed=' + (asked.sign >= P.signCases.length + P.signEnvelopes.length && asked.publicKey > 0) + ' page ' + held());
+      rep('sign keys shown=' + asked.revealKey + ' shell signed=' + (asked.sign >= P.signCases.length + P.signEnvelopes.length && asked.publicKey > 0) + ' page ' + held());
       // Locked, nothing is signed and the send is told why; unlocked again, it signs.
       lockWallet();
       signCase(P.signCases[0], function (signed) {
@@ -503,14 +503,22 @@ function tauriScript(params) {
             next(ok);
           }, 50);
         };
-        // Open one of the app's dialogs that shows a secret and compare what it shows.
-        var shown = function (open, selector, expected, next) {
-          open();
-          until(function () { return $(selector).length > 0; }, function () {
-            var same = $(selector).last().text() === expected;
-            closeDialogs();
-            setTimeout(function () { next(same); }, 300);
-          });
+        // Open one of the app's views of a secret, type a password into the
+        // prompt it opens first, and say whether the secret was shown and
+        // whether it is the expected one.
+        var viewByDialog = function (open, password, selector, expected, next) {
+          pressDialog(open,
+            function () { $('.btc-wallet-password [name="wallet_password"]').last().val(password); },
+            function () { return $(selector).length > 0; },
+            function (shown) {
+              var same = shown && $(selector).last().text() === expected;
+              closeDialogs();
+              setTimeout(function () { next(shown, same); }, 300);
+            });
+        };
+        // What the shell answers when asked to show a secret: 'shown', or its refusal.
+        var answer = function (asked, isRight) {
+          return asked.then(function (secret) { return isRight ? isRight(secret) : 'shown'; }, function (e) { return e; });
         };
         rep('shell host=' + WalletHost.active + ' stored=' + readVault().crypto.iter);
         unlockByDialog('not ' + P.walletPass, function (open, n) {
@@ -523,25 +531,33 @@ function tauriScript(params) {
             rep('imported addr0=' + getWalletAddress(0) + ' selected=' + ls.getItem('walletAddress'));
             // Sign a message: the shell signs it, and the signature goes out
             // with the first address's public key, for tauri() to verify.
-            // Then borrow the key the way the private key dialog does; it is
-            // gone from the page once that code has returned.
             signMessageThen('mainnet', addr0, P.message, function (sig, why) {
               rep('signature ' + sig + (why ? ' ' + why : ''));
-              rep('message signed page ' + held() + ' key=' + WalletHost.key(addr0));
+              rep('message signed page ' + held());
             });
-            withAddressKey('mainnet', addr0, function () {
-              try {
-                rep('pubkey0 ' + walletAddressPublicKey(0, window.bc.Networks.livenet).toString());
-                rep('sign key same=' + (getPrivateKey('mainnet', addr0) === P.wif0));
-              } catch (e) { rep('error sign ' + e); }
+            try { rep('pubkey0 ' + walletAddressPublicKey(0, window.bc.Networks.livenet).toString()); } catch (e) { rep('error pubkey ' + e); }
+            // The shell shows a key or the seed for the wallet password only.
+            answer(WalletHost.revealKey('not ' + P.walletPass, false, 0, addr0)).then(function (wrong) {
+              answer(WalletHost.revealKey(P.walletPass, false, 0, addr0), function (wif) { return wif === P.wif0; }).then(function (right) {
+                rep('reveal key wrong=' + wrong + ' right same=' + right);
+              });
             });
+            answer(WalletHost.revealSeed('not ' + P.walletPass)).then(function (wrong) { rep('reveal seed wrong=' + wrong); });
             drained(function () {
-              rep('after sign key=' + WalletHost.key(addr0) + ' page ' + held());
-              shown(function () { dialogViewPrivateKey(addr0); }, '.dialog-view-privkey .btc-wallet-blackbox', P.wif0, function (same) {
-                rep('private key dialog same=' + same + ' after key=' + WalletHost.key(addr0));
-                shown(function () { dialogPassphrase(); }, '.dialog-view-passphrase .btc-wallet-passphrase', P.words, function (same) {
-                  rep('passphrase dialog same=' + same + ' after seed=' + WalletHost.seed());
-                  afterViews();
+              rep('after sign page ' + held());
+              // Each view asks for the password: a wrong one shows nothing, the right one the same as the NW.js build.
+              var keyBox = '.dialog-view-privkey .btc-wallet-blackbox', wordsBox = '.dialog-view-passphrase .btc-wallet-passphrase';
+              viewByDialog(function () { dialogViewPrivateKey(addr0); }, 'not ' + P.walletPass, keyBox, P.wif0, function (shown) {
+                rep('private key dialog wrong password shown=' + shown);
+                viewByDialog(function () { dialogViewPrivateKey(addr0); }, P.walletPass, keyBox, P.wif0, function (shown, same) {
+                  rep('private key dialog same=' + same);
+                  viewByDialog(function () { dialogPassphrase(); }, 'not ' + P.walletPass, wordsBox, P.words, function (shown) {
+                    rep('passphrase dialog wrong password shown=' + shown);
+                    viewByDialog(function () { dialogPassphrase(); }, P.walletPass, wordsBox, P.words, function (shown, same) {
+                      rep('passphrase dialog same=' + same + ' page ' + held());
+                      afterViews();
+                    });
+                  });
                 });
               });
             });
@@ -551,11 +567,11 @@ function tauriScript(params) {
           // Store the wallet the way a pure-JS build of the page writes it, at
           // 310,000 rounds, lock, and unlock: the shell must open the page's
           // record and bring it to the default.
-          withWalletSeed(function () {
+          WalletHost.revealSeed(P.walletPass).then(function (seed) {
             var old = WalletCrypto.makeCrypto(P.walletPass, 310000);
             ls.setItem('walletVault', JSON.stringify({ v: 2, crypto: old.descriptor,
-              wallet: WalletCrypto.encrypt(WalletHost.seed(), old.keyset), keys: WalletCrypto.encrypt('{}', old.keyset) }));
-          });
+              wallet: WalletCrypto.encrypt(seed, old.keyset), keys: WalletCrypto.encrypt('{}', old.keyset) }));
+          }, function (e) { rep('error no seed for the downgrade: ' + e); });
           drained(function () {
             lockWallet();
             rep('downgraded iter=' + readVault().crypto.iter + ' locked=' + !isWalletUnlocked());
@@ -563,10 +579,10 @@ function tauriScript(params) {
               rep('upgrade open=' + open + ' iter=' + readVault().crypto.iter + ' pure=' + n + ' addr0 same=' + (getWalletAddress(0) === addr0));
               rep('upgrade ms=' + ms);
               // And the other way: the page's own code opens the record the shell wrote.
-              withWalletSeed(function () {
+              WalletHost.revealSeed(P.walletPass).then(function (seed) {
                 var v = readVault(), k = WalletCrypto.verifyPassword(P.walletPass, v.crypto);
-                rep('page opens shell record=' + (!!k && WalletCrypto.decrypt(v.wallet, k) === WalletHost.seed() && WalletCrypto.decrypt(v.keys, k) === '{}'));
-              });
+                rep('page opens shell record=' + (!!k && WalletCrypto.decrypt(v.wallet, k) === seed && WalletCrypto.decrypt(v.keys, k) === '{}'));
+              }, function (e) { rep('error no seed to compare: ' + e); });
               drained(function () {
                 lockWallet();
                 unlockByDialog(P.walletPass, function (open, n) {
@@ -603,25 +619,31 @@ function tauriScript(params) {
           });
         };
         var importKey = function () {
-          // A private key made here for the test: imported, kept across a lock,
-          // readable for signing, then removed with its address.
-          var wif = new window.bc.PrivateKey().toWIF(), a = addWalletPrivkey(wif);
-          until(function () { return WalletHost.session.imported.indexOf(a) !== -1; }, function (stored) {
-            rep('import stored=' + stored + ' page ' + held());
+          // A private key made here for the test, typed plain and with the
+          // segwit prefix beside a line that is no key: the shell files each
+          // under the address the page's libraries give that key, keeps it
+          // across a lock, and drops it with its address.
+          var key = new window.bc.PrivateKey(), wif = key.toWIF(), a = key.toAddress(window.bc.Networks.livenet).toString(),
+            b = bitcoinjs.payments.p2wpkh({ pubkey: key.toPublicKey().toBuffer(), network: bitcoinjs.networks.bitcoin }).address;
+          var kept = function (x) { return WalletHost.session.imported.indexOf(x) !== -1; };
+          var listed = function (x) { return FW.WALLET_ADDRESSES.some(function (i) { return i.address === x && i.type == 2; }); };
+          importPrivateKeys([wif, 'not a key', 'p2wpkh:' + wif], function (bad, failed) {
+            rep('import stored=' + (kept(a) && listed(a)) + ' segwit=' + (kept(b) && listed(b)) + ' bad=' + bad + ' failed=' + failed + ' page ' + held());
             lockWallet();
             unlockByDialog(P.newPass, function () {
-              withAddressKey('mainnet', a, function () {
-                rep('import kept=' + (WalletHost.session.imported.indexOf(a) !== -1) + ' key same=' + (getPrivateKey('mainnet', a) === wif));
+              answer(WalletHost.revealKey(P.newPass, false, null, a), function (k) { return k === wif; }).then(function (same) {
+                rep('import kept=' + (kept(a) && kept(b)) + ' key same=' + same);
               });
               // Unlocked with an imported key in the record: still none in the page.
               drained(function () { rep('unlocked with import page ' + held()); });
               drained(function () {
                 removeWalletAddress(a);
-                until(function () { return WalletHost.session.imported.indexOf(a) === -1; }, function () {
+                removeWalletAddress(b);
+                until(function () { return !kept(a) && !kept(b); }, function () {
                   drained(function () {
                     lockWallet();
                     unlockByDialog(P.newPass, function (open) {
-                      rep('import removed=' + (open && WalletHost.session.imported.indexOf(a) === -1));
+                      rep('import removed=' + (open && !kept(a) && !kept(b)));
                       autoBtcpayKeys();
                     });
                   });
@@ -637,16 +659,17 @@ function tauriScript(params) {
             function () { $('[name="wallet_password"]').val(P.newPass); },
             function () { return WalletHost.session.autopay && !isWalletUnlocked(); },
             function (on, n) {
-              withAddressKey('mainnet', addr0, function () {
-                rep('btcpay on=' + on + ' locked=' + !isWalletUnlocked() + ' key same=' + (getPrivateKey('mainnet', addr0) === P.wif0) + ' pure=' + n + ' page ' + held());
+              // Locked, the shell shows no key and no seed, even for the right password.
+              answer(WalletHost.revealKey(P.newPass, false, 0, addr0)).then(function (key) {
+                rep('btcpay on=' + on + ' locked=' + !isWalletUnlocked() + ' key=' + key + ' pure=' + n + ' page ' + held());
               });
-              withWalletSeed(function () { rep('btcpay seed=' + (WalletHost.seed() !== null)); });
+              answer(WalletHost.revealSeed(P.newPass)).then(function (seed) { rep('btcpay seed=' + seed); });
               // Locked with Auto-BTCpay on, the shell signs, as the payments it makes need; off, it does not.
               drained(function () {
                 signCase(P.signCases[0], function (signed) {
                   rep('btcpay locked=' + !isWalletUnlocked() + ' sign same=' + (signed === P.signCases[0].signed) + ' page ' + held());
                   disableBtcpayAutopay();
-                  withAddressKey('mainnet', addr0, function () { rep('btcpay off key=' + getPrivateKey('mainnet', addr0)); });
+                  answer(WalletHost.revealKey(P.newPass, false, 0, addr0)).then(function (key) { rep('btcpay off key=' + key); });
                   drained(function () {
                     signCase(P.signCases[0], function (signed) {
                       rep('btcpay off sign=' + signed + ' text=' + signErrorText());
@@ -715,19 +738,22 @@ async function tauri(app, nwResult) {
     'wrong password open=false pure=0',
     'unlock open=true page seed=false key=false keys=0',
     'unlock pure=0',
-    'message signed page seed=false key=false keys=0 key=false',
-    'sign key same=true',
+    'message signed page seed=false key=false keys=0',
+    'reveal key wrong=wrong-password right same=true',
+    'reveal seed wrong=wrong-password',
     'sign verifies=true nwjs verifies=true other message=false',
     ...r.signCases.map((c) => (c.name === 'taproot' ? 'sign tx taproot same=true verifies=true fresh=true' : `sign tx ${c.name} same=true`)),
     ...r.signEnvelopes.map((e) => `sign envelope ${e.name} same=true verifies=true fresh=true`),
-    'sign keys borrowed=0 shell signed=true page seed=false key=false keys=0',
+    'sign keys shown=0 shell signed=true page seed=false key=false keys=0',
     'locked sign=false text=Error signing transaction! The wallet is locked.',
     'reopened sign same=true text=Error signing transaction!',
     'btcpay locked=true sign same=true page seed=false key=false keys=0',
     'btcpay off sign=false text=Error signing transaction! The wallet is locked.',
-    'after sign key=false page seed=false key=false keys=0',
-    'private key dialog same=true after key=false',
-    'passphrase dialog same=true after seed=null',
+    'after sign page seed=false key=false keys=0',
+    'private key dialog wrong password shown=false',
+    'private key dialog same=true',
+    'passphrase dialog wrong password shown=false',
+    'passphrase dialog same=true page seed=false key=false keys=0',
     'downgraded iter=310000 locked=true',
     'upgrade open=true iter=600000 pure=0 addr0 same=true',
     'page opens shell record=true',
@@ -736,13 +762,13 @@ async function tauri(app, nwResult) {
     'change ok=true iter=600000 pure=0',
     'old password open=false',
     'new password open=true pure=0 addr0 same=true',
-    'import stored=true page seed=false key=false keys=0',
+    'import stored=true segwit=true bad=1 failed=false page seed=false key=false keys=0',
     'import kept=true key same=true',
     'unlocked with import page seed=false key=false keys=0',
     'import removed=true',
-    'btcpay on=true locked=true key same=true pure=0 page seed=false key=false keys=0',
-    'btcpay seed=false',
-    'btcpay off key=false',
+    'btcpay on=true locked=true key=locked pure=0 page seed=false key=false keys=0',
+    'btcpay seed=locked',
+    'btcpay off key=locked',
     'shell after reset unlocked=false autopay=false',
     `created addresses=${r.addressList.split(',').length} same=true taproot same=true unlocked=true iter=600000 page seed=false key=false keys=0`,
     'created kinds legacy,segwit,taproot,testnet segwit,testnet legacy=10,10,1,10,10',

@@ -42,7 +42,7 @@ function extract(src, name) {
 }
 
 const appSrc = fs.readFileSync(path.join(__dirname, '..', 'js', 'freewallet-desktop.js'), 'utf8');
-const names = ['readVault', 'writeVault', 'decryptWallet', 'persistWallet', 'encryptWallet',
+const names = ['readVault', 'storeVaultRecord', 'readV1Wallet', 'hasBtcpayKeys', 'keepKeysForBtcpay', 'btcpaySeeds', 'writeVault', 'decryptWallet', 'persistWallet', 'encryptWallet',
                'changeWalletPassword', 'upgradeWalletKdf', 'migrateWalletToV2', 'recoverVaultFromV1Backup',
                'rebuildVaultFromV1', 'discardV1Backup', 'getWallet',
                'isValidWalletPassword', 'validateNewWalletPassword', 'lockWallet',
@@ -96,7 +96,9 @@ function newEnv() {
   // `dialogs` mirrors BootstrapDialog's live-instance registry, which
   // isPasswordDialogOpen reads; a test fills it with what show() would have.
   const BootstrapDialog = { show: (opts) => { sandbox.__dialog = opts; }, dialogs: {} };
-  const sandbox = { ls, ss, FW, WalletCrypto, JSON, Error, console, $, calls, fields, BootstrapDialog };
+  // The page writes its own record here, as it does outside the desktop shell.
+  const WalletHost = { active: false };
+  const sandbox = { ls, ss, FW, WalletCrypto, WalletHost, JSON, Error, console, $, calls, fields, BootstrapDialog };
   for (const s of SPIES) sandbox[s] = (...args) => { calls.push([s, ...args]); };
   vm.createContext(sandbox);
   vm.runInContext(extracted, sandbox);

@@ -57,8 +57,9 @@ $(document).ready(function(){
             // A wallet password is mandatory; collect it before creating.
             dialogNewWalletPassword(function(password){
                 resetWallet();
-                createWallet(passphrase, isBip39, password);
-                dialogClose('dialog-new-passphrase');
+                createWallet(passphrase, isBip39, password, function(){
+                    dialogClose('dialog-new-passphrase');
+                });
             });
         } else {
             $('#dialog-new-passphrase-confirm').effect( "shake", { times: 3, direction: 'up' }, 1000);

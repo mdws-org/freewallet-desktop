@@ -114,7 +114,7 @@ function mockStorage() {
 const appSrc = fs.readFileSync(path.join(__dirname, '..', 'js', 'freewallet-desktop.js'), 'utf8');
 
 function newEnv() {
-    const names = ['readVault', 'writeVault', 'decryptWallet', 'discardV1Backup', 'getWallet',
+    const names = ['readVault', 'storeVaultRecord', 'writeVault', 'decryptWallet', 'discardV1Backup', 'getWallet',
                    'isValidWalletPassword', 'upgradeWalletKdf'];
     const sandbox = { ls: mockStorage(), ss: mockStorage(), WalletCrypto, JSON, Error,
                       FW: { WALLET_ENCKEY: null, WALLET_KEYS: {}, WALLET_ENCRYPTED: 0 } };

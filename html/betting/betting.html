@@ -5,7 +5,7 @@
             <i class="fa fa-lg fa-bullseye"></i> Decentralized Betting Bounty
         </div>
         <div class="panel-body">
-            <div class="panel panel-default pull-right" style="width: 250px;margin-left: 10px">
+            <div class="panel panel-default pull-right" id="bounty-info" style="width: 250px;margin-left: 10px">
                 <!-- Betting Information -->
                 <div class="panel-heading">
                     <i class="fa fa-lg fa-bitcoin"></i> Bounty Information
@@ -69,6 +69,11 @@ $(document).ready(function(){
             $('#bounty-funded').text(numeral(percent).format('0.00') + '% Funded (' + balance + ' XCP)');
         }
     });
+
+    // The shell build does not ask for donations to upstream's bounty address.
+    if(builtInServersOnly()){
+        $('#bounty-info').hide();
+    }
 
     // When a user clicks the donate now button, save bounty address and launch 'Send Funds' window
     $('#donate-now').click($.debounce(100, function(e){

@@ -102,3 +102,28 @@ test('Settings hides the donation section under the shell', () => {
     assert.notEqual(start, -1);
     assert.match(html.slice(start, html.indexOf('}', start)), /\$\('#donations'\)\.hide\(\)/);
 });
+
+// The lines of a page's inline script that run only under the shell.
+function shellOnlyBlock(html) {
+    const start = html.indexOf('if(builtInServersOnly()){');
+    assert.notEqual(start, -1, 'no shell-only block');
+    return html.slice(start, html.indexOf('}', start));
+}
+
+test('About hides its donation notice and Donate button under the shell', () => {
+    const html = read('html', 'about.html');
+    assert.match(html, /<div class="alert alert-info" id="about-donations">\s*FreeWallet includes an <i>optional<\/i> 'Automatic Donation System'/);
+    assert.match(html, /<div id="btn-donate" /);
+    const block = shellOnlyBlock(html);
+    assert.match(block, /#about-donations/);
+    assert.match(block, /#btn-donate/);
+    assert.match(block, /\.hide\(\)/);
+});
+
+test('Betting hides its bounty panel and Donate Now button under the shell', () => {
+    const html = read('html', 'betting', 'betting.html');
+    const panel = html.indexOf('id="bounty-info"');
+    assert.notEqual(panel, -1);
+    assert.ok(panel < html.indexOf('id="donate-now"'), 'the Donate Now button is inside the panel');
+    assert.match(shellOnlyBlock(html), /\$\('#bounty-info'\)\.hide\(\)/);
+});

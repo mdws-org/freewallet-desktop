@@ -742,6 +742,18 @@ li.history-list-received .history-list-amount {
     margin-left:14px;
 }
 
+/* Room for the longest priority name (Medium, Custom) beside its label. */
+#fee-priority-wrapper .input-group-addon {
+    padding-left: 8px;
+    padding-right: 8px;
+}
+#fee-priority-wrapper .bootstrap-select {
+    width: 98px !important;
+}
+#fee-priority-wrapper .bootstrap-select > .dropdown-toggle {
+    padding-left: 8px;
+}
+
 .input-rounded-right {
     border-top-right-radius: 4px !important;
     border-bottom-right-radius: 4px !important;

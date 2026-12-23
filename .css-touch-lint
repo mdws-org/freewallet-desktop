@@ -1,0 +1,4 @@
+# css-touch-lint arguments, one per line.
+# The hover rules in this file come from upstream FreeWallet and the app is desktop-only.
+--exclude
+css/freewallet-desktop.css

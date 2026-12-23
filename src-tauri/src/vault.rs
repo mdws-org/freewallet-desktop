@@ -193,6 +193,13 @@ pub fn open(record_json: &str, password: &str) -> Result<Opened, VaultError> {
     Ok(Opened { descriptor: record.crypto, keys, seed_hex, imported_json })
 }
 
+/// Whether a password is the one these keys were derived from.
+pub fn matches(descriptor: &Descriptor, keys: &Keys, password: &str) -> bool {
+    let Ok(salt) = hex::decode(&descriptor.salt) else { return false };
+    let (derived, _) = derive_keys(password, &salt, descriptor.iter);
+    same(derived.enc.as_slice(), keys.enc.as_slice()) & same(derived.mac.as_slice(), keys.mac.as_slice())
+}
+
 /// Write a record under keys already derived for `descriptor`, then open what
 /// was written with those keys and compare: a record is returned only if it
 /// holds exactly the seed and keys given.

@@ -1,0 +1,454 @@
+{
+ "comment": "Made by tools/make-import-vectors.cjs from the v2.2.1 tag's addWalletPrivkey. key is an index into sign-vectors.json keys; wif says which of its two forms was typed.",
+ "made_from": "v2.2.1",
+ "cases": [
+  {
+   "key": 0,
+   "wif": "mainnet",
+   "prefix": false,
+   "network": "mainnet",
+   "address": "1HnQQ53fo4kpYPcxrbx5zECt9bi5jMR2ux"
+  },
+  {
+   "key": 0,
+   "wif": "mainnet",
+   "prefix": false,
+   "network": "testnet",
+   "address": "mxJMh88ec6C5KW6aaAvTp9RD1bJngZUqsT"
+  },
+  {
+   "key": 0,
+   "wif": "mainnet",
+   "prefix": true,
+   "network": "mainnet",
+   "address": "bc1qhqvyxf8klt3vx3djlnur7gr7w60nu9rvh7wvef"
+  },
+  {
+   "key": 0,
+   "wif": "mainnet",
+   "prefix": true,
+   "network": "testnet",
+   "address": "tb1qhqvyxf8klt3vx3djlnur7gr7w60nu9rvac4lz6"
+  },
+  {
+   "key": 0,
+   "wif": "testnet",
+   "prefix": false,
+   "network": "mainnet",
+   "address": "1HnQQ53fo4kpYPcxrbx5zECt9bi5jMR2ux"
+  },
+  {
+   "key": 0,
+   "wif": "testnet",
+   "prefix": false,
+   "network": "testnet",
+   "address": "mxJMh88ec6C5KW6aaAvTp9RD1bJngZUqsT"
+  },
+  {
+   "key": 0,
+   "wif": "testnet",
+   "prefix": true,
+   "network": "mainnet",
+   "address": "bc1qhqvyxf8klt3vx3djlnur7gr7w60nu9rvh7wvef"
+  },
+  {
+   "key": 0,
+   "wif": "testnet",
+   "prefix": true,
+   "network": "testnet",
+   "address": "tb1qhqvyxf8klt3vx3djlnur7gr7w60nu9rvac4lz6"
+  },
+  {
+   "key": 1,
+   "wif": "mainnet",
+   "prefix": false,
+   "network": "mainnet",
+   "address": "17sH3XuDoyEPWt6DCxBJp6QGQ8BSyhDDEZ"
+  },
+  {
+   "key": 1,
+   "wif": "mainnet",
+   "prefix": false,
+   "network": "testnet",
+   "address": "mnPELazCczfeHzZpvX9ge1cbG7n9rfpp3V"
+  },
+  {
+   "key": 1,
+   "wif": "mainnet",
+   "prefix": true,
+   "network": "mainnet",
+   "address": "bc1qfdf0yqlxhhaudd223gntf4alr42v7p08n9z4wp"
+  },
+  {
+   "key": 1,
+   "wif": "mainnet",
+   "prefix": true,
+   "network": "testnet",
+   "address": "tb1qfdf0yqlxhhaudd223gntf4alr42v7p08erex4j"
+  },
+  {
+   "key": 1,
+   "wif": "testnet",
+   "prefix": false,
+   "network": "mainnet",
+   "address": "17sH3XuDoyEPWt6DCxBJp6QGQ8BSyhDDEZ"
+  },
+  {
+   "key": 1,
+   "wif": "testnet",
+   "prefix": false,
+   "network": "testnet",
+   "address": "mnPELazCczfeHzZpvX9ge1cbG7n9rfpp3V"
+  },
+  {
+   "key": 1,
+   "wif": "testnet",
+   "prefix": true,
+   "network": "mainnet",
+   "address": "bc1qfdf0yqlxhhaudd223gntf4alr42v7p08n9z4wp"
+  },
+  {
+   "key": 1,
+   "wif": "testnet",
+   "prefix": true,
+   "network": "testnet",
+   "address": "tb1qfdf0yqlxhhaudd223gntf4alr42v7p08erex4j"
+  },
+  {
+   "key": 2,
+   "wif": "mainnet",
+   "prefix": false,
+   "network": "mainnet",
+   "address": "12ifBPmnPkLoVj9rhr4rzuqDo4DVqa2SXE"
+  },
+  {
+   "key": 2,
+   "wif": "mainnet",
+   "prefix": false,
+   "network": "testnet",
+   "address": "mhEcUSrmCmn4GqdURR3Epq3Yf3pCkZTSsP"
+  },
+  {
+   "key": 2,
+   "wif": "mainnet",
+   "prefix": true,
+   "network": "mainnet",
+   "address": "bc1qztvseua74q8efwsl3843yvpss8w2t8gsyzjdrf"
+  },
+  {
+   "key": 2,
+   "wif": "mainnet",
+   "prefix": true,
+   "network": "testnet",
+   "address": "tb1qztvseua74q8efwsl3843yvpss8w2t8gswyf7c6"
+  },
+  {
+   "key": 2,
+   "wif": "testnet",
+   "prefix": false,
+   "network": "mainnet",
+   "address": "12ifBPmnPkLoVj9rhr4rzuqDo4DVqa2SXE"
+  },
+  {
+   "key": 2,
+   "wif": "testnet",
+   "prefix": false,
+   "network": "testnet",
+   "address": "mhEcUSrmCmn4GqdURR3Epq3Yf3pCkZTSsP"
+  },
+  {
+   "key": 2,
+   "wif": "testnet",
+   "prefix": true,
+   "network": "mainnet",
+   "address": "bc1qztvseua74q8efwsl3843yvpss8w2t8gsyzjdrf"
+  },
+  {
+   "key": 2,
+   "wif": "testnet",
+   "prefix": true,
+   "network": "testnet",
+   "address": "tb1qztvseua74q8efwsl3843yvpss8w2t8gswyf7c6"
+  },
+  {
+   "key": 3,
+   "wif": "mainnet",
+   "prefix": false,
+   "network": "mainnet",
+   "address": "12B5yTqFHaULWY69wB5UNkjQf5SjQRyhcC"
+  },
+  {
+   "key": 3,
+   "wif": "mainnet",
+   "prefix": false,
+   "network": "testnet",
+   "address": "mgh3GWvE6bubHeZmek3rCfwjX53SJvxi3z"
+  },
+  {
+   "key": 3,
+   "wif": "mainnet",
+   "prefix": true,
+   "network": "mainnet",
+   "address": "bc1qpnsxlcmurcgh52haf4ep8h0gz8wnyz0p9853u0"
+  },
+  {
+   "key": 3,
+   "wif": "mainnet",
+   "prefix": true,
+   "network": "testnet",
+   "address": "tb1qpnsxlcmurcgh52haf4ep8h0gz8wnyz0p0p0z8u"
+  },
+  {
+   "key": 3,
+   "wif": "testnet",
+   "prefix": false,
+   "network": "mainnet",
+   "address": "12B5yTqFHaULWY69wB5UNkjQf5SjQRyhcC"
+  },
+  {
+   "key": 3,
+   "wif": "testnet",
+   "prefix": false,
+   "network": "testnet",
+   "address": "mgh3GWvE6bubHeZmek3rCfwjX53SJvxi3z"
+  },
+  {
+   "key": 3,
+   "wif": "testnet",
+   "prefix": true,
+   "network": "mainnet",
+   "address": "bc1qpnsxlcmurcgh52haf4ep8h0gz8wnyz0p9853u0"
+  },
+  {
+   "key": 3,
+   "wif": "testnet",
+   "prefix": true,
+   "network": "testnet",
+   "address": "tb1qpnsxlcmurcgh52haf4ep8h0gz8wnyz0p0p0z8u"
+  },
+  {
+   "key": 4,
+   "wif": "mainnet",
+   "prefix": false,
+   "network": "mainnet",
+   "address": "1Dcyowfp46MDkW5xphgpH3zWzs1v9FToB6"
+  },
+  {
+   "key": 4,
+   "wif": "mainnet",
+   "prefix": false,
+   "network": "testnet",
+   "address": "mt8w6zkns7nUXcZaYGfC6yCqrrcd3nttXZ"
+  },
+  {
+   "key": 4,
+   "wif": "mainnet",
+   "prefix": true,
+   "network": "mainnet",
+   "address": "bc1q3fhh67gejhj42le654emca0d2t3f568ea0lerc"
+  },
+  {
+   "key": 4,
+   "wif": "mainnet",
+   "prefix": true,
+   "network": "testnet",
+   "address": "tb1q3fhh67gejhj42le654emca0d2t3f568ehfy2ct"
+  },
+  {
+   "key": 4,
+   "wif": "testnet",
+   "prefix": false,
+   "network": "mainnet",
+   "address": "1Dcyowfp46MDkW5xphgpH3zWzs1v9FToB6"
+  },
+  {
+   "key": 4,
+   "wif": "testnet",
+   "prefix": false,
+   "network": "testnet",
+   "address": "mt8w6zkns7nUXcZaYGfC6yCqrrcd3nttXZ"
+  },
+  {
+   "key": 4,
+   "wif": "testnet",
+   "prefix": true,
+   "network": "mainnet",
+   "address": "bc1q3fhh67gejhj42le654emca0d2t3f568ea0lerc"
+  },
+  {
+   "key": 4,
+   "wif": "testnet",
+   "prefix": true,
+   "network": "testnet",
+   "address": "tb1q3fhh67gejhj42le654emca0d2t3f568ehfy2ct"
+  },
+  {
+   "key": 5,
+   "wif": "mainnet",
+   "prefix": false,
+   "network": "mainnet",
+   "address": "17nBm7UeaEuFGKivRKz1aqbwHN6QnCSnFg"
+  },
+  {
+   "key": 5,
+   "wif": "mainnet",
+   "prefix": false,
+   "network": "testnet",
+   "address": "mnJ94AZdPGLW3SCY8txPQkpG9Mh7kmym8d"
+  },
+  {
+   "key": 5,
+   "wif": "mainnet",
+   "prefix": true,
+   "network": "mainnet",
+   "address": "bc1qffw8f96uae89ad7s8se8j47uws8pnpkguepy8a"
+  },
+  {
+   "key": 5,
+   "wif": "mainnet",
+   "prefix": true,
+   "network": "testnet",
+   "address": "tb1qffw8f96uae89ad7s8se8j47uws8pnpkgkl6huw"
+  },
+  {
+   "key": 5,
+   "wif": "testnet",
+   "prefix": false,
+   "network": "mainnet",
+   "address": "17nBm7UeaEuFGKivRKz1aqbwHN6QnCSnFg"
+  },
+  {
+   "key": 5,
+   "wif": "testnet",
+   "prefix": false,
+   "network": "testnet",
+   "address": "mnJ94AZdPGLW3SCY8txPQkpG9Mh7kmym8d"
+  },
+  {
+   "key": 5,
+   "wif": "testnet",
+   "prefix": true,
+   "network": "mainnet",
+   "address": "bc1qffw8f96uae89ad7s8se8j47uws8pnpkguepy8a"
+  },
+  {
+   "key": 5,
+   "wif": "testnet",
+   "prefix": true,
+   "network": "testnet",
+   "address": "tb1qffw8f96uae89ad7s8se8j47uws8pnpkgkl6huw"
+  },
+  {
+   "key": 6,
+   "wif": "mainnet",
+   "prefix": false,
+   "network": "mainnet",
+   "address": "1PsjSBHZDi4sWuMpqyPe627qFm9fcJvvzd"
+  },
+  {
+   "key": 6,
+   "wif": "mainnet",
+   "prefix": false,
+   "network": "testnet",
+   "address": "n4PgjENY2jW8J1qSZYN1uwLA7kkNYYyGJo"
+  },
+  {
+   "key": 6,
+   "wif": "mainnet",
+   "prefix": true,
+   "network": "mainnet",
+   "address": "bc1qlt40en4w0awx0jvgttcr2kh0wkt4kdgpu70sfw"
+  },
+  {
+   "key": 6,
+   "wif": "mainnet",
+   "prefix": true,
+   "network": "testnet",
+   "address": "tb1qlt40en4w0awx0jvgttcr2kh0wkt4kdgpkc5rja"
+  },
+  {
+   "key": 6,
+   "wif": "testnet",
+   "prefix": false,
+   "network": "mainnet",
+   "address": "1PsjSBHZDi4sWuMpqyPe627qFm9fcJvvzd"
+  },
+  {
+   "key": 6,
+   "wif": "testnet",
+   "prefix": false,
+   "network": "testnet",
+   "address": "n4PgjENY2jW8J1qSZYN1uwLA7kkNYYyGJo"
+  },
+  {
+   "key": 6,
+   "wif": "testnet",
+   "prefix": true,
+   "network": "mainnet",
+   "address": "bc1qlt40en4w0awx0jvgttcr2kh0wkt4kdgpu70sfw"
+  },
+  {
+   "key": 6,
+   "wif": "testnet",
+   "prefix": true,
+   "network": "testnet",
+   "address": "tb1qlt40en4w0awx0jvgttcr2kh0wkt4kdgpkc5rja"
+  },
+  {
+   "key": 7,
+   "wif": "mainnet",
+   "prefix": false,
+   "network": "mainnet",
+   "address": "1P7EjawjQzcgzGNoQW5FPkoTK1gbn58aMj"
+  },
+  {
+   "key": 7,
+   "wif": "mainnet",
+   "prefix": false,
+   "network": "testnet",
+   "address": "n3dC2e2iE23wmNrR853dDg1nB1HJap54Ls"
+  },
+  {
+   "key": 7,
+   "wif": "mainnet",
+   "prefix": true,
+   "network": "mainnet",
+   "address": "bc1q72qt5ne90xrgjlkzdgasywpkgmqurtyk5nrtv3"
+  },
+  {
+   "key": 7,
+   "wif": "mainnet",
+   "prefix": true,
+   "network": "testnet",
+   "address": "tb1q72qt5ne90xrgjlkzdgasywpkgmqurtyk74cchz"
+  },
+  {
+   "key": 7,
+   "wif": "testnet",
+   "prefix": false,
+   "network": "mainnet",
+   "address": "1P7EjawjQzcgzGNoQW5FPkoTK1gbn58aMj"
+  },
+  {
+   "key": 7,
+   "wif": "testnet",
+   "prefix": false,
+   "network": "testnet",
+   "address": "n3dC2e2iE23wmNrR853dDg1nB1HJap54Ls"
+  },
+  {
+   "key": 7,
+   "wif": "testnet",
+   "prefix": true,
+   "network": "mainnet",
+   "address": "bc1q72qt5ne90xrgjlkzdgasywpkgmqurtyk5nrtv3"
+  },
+  {
+   "key": 7,
+   "wif": "testnet",
+   "prefix": true,
+   "network": "testnet",
+   "address": "tb1q72qt5ne90xrgjlkzdgasywpkgmqurtyk74cchz"
+  }
+ ]
+}

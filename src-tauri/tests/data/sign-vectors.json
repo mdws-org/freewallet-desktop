@@ -9,6 +9,9 @@
    "wif_mainnet": "L5TSpmTeeNPAFXzD9mccGyBq15QCcr3UmHZBndAr9miwXeM8sVta",
    "wif_testnet": "cVpSHgTW5S5RQyTUYBRjeHgtdJhcHJ9AqKheu3dMetNwnPPo7zUz",
    "address_mainnet": "1HnQQ53fo4kpYPcxrbx5zECt9bi5jMR2ux",
+   "address_testnet": "mxJMh88ec6C5KW6aaAvTp9RD1bJngZUqsT",
+   "segwit_mainnet": "bc1qhqvyxf8klt3vx3djlnur7gr7w60nu9rvh7wvef",
+   "segwit_testnet": "tb1qhqvyxf8klt3vx3djlnur7gr7w60nu9rvac4lz6",
    "odd_y": false,
    "taproot_key": "2ed1e49c456eb65e3d6934488b76ed41f4c89bc07f6df644a330424642cc8cd2",
    "taproot_output_key": "5d40bc8f8a111682164e7691481e3fd38f7d2cf33fedf5e59b9e10234034e4f1",
@@ -65,23 +68,19 @@
    "messages": [
     {
      "text": "FreeWallet app check",
-     "digest": "02348d3d670646f4b51584adba4e14cda860e64e669cc743bd291ac48962e5fa",
-     "bitcore_signature": "HwVS5IVN0Dl6/jBAs+Mpcx+7isW4aFl1J7gyfCG4FPoAPKXg6wuRkcOEpwrvZmJ1pMy4d+3NhL3leASE0+wld+M="
+     "digest": "02348d3d670646f4b51584adba4e14cda860e64e669cc743bd291ac48962e5fa"
     },
     {
      "text": "",
-     "digest": "80e795d4a4caadd7047af389d9f7f220562feb6196032e2131e10563352c4bcc",
-     "bitcore_signature": "IC85lUsi/eLsvqNtrWlzkYWmTr0uPUGsZrc6+AUAFw6SCrVmrfDOqWvT7ecqsMsmIJpFVK0rbbqhmm+3QuycBIc="
+     "digest": "80e795d4a4caadd7047af389d9f7f220562feb6196032e2131e10563352c4bcc"
     },
     {
      "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
-     "digest": "cfaa374801123c07586b32d81c6a355bb6c2b2fe3c0564c8a91c0edbc6bafdc3",
-     "bitcore_signature": "IF++CB7r0Fj7jf+z3JHSqI3m//bnReA98zneDoaF3pJWA84QQX08+L0iVO6MIqt7pYDahf0b3qYX2/noHIekAK8="
+     "digest": "cfaa374801123c07586b32d81c6a355bb6c2b2fe3c0564c8a91c0edbc6bafdc3"
     },
     {
      "text": "héllo ☃",
-     "digest": "205f17f73c4822df19ca7e8eae7670eafdeab7c1b06aa79aa1aa8e3954a7920e",
-     "bitcore_signature": "IAiveBbv/FqZc9EqO2a39dzN0IeBS+ZXqIsJ9wulZwcqYTAzKaHdjaINMQzWLjlICBoYOROrwLeHypFpGI0yWgg="
+     "digest": "205f17f73c4822df19ca7e8eae7670eafdeab7c1b06aa79aa1aa8e3954a7920e"
     }
    ]
   },
@@ -92,6 +91,9 @@
    "wif_mainnet": "L1KUm31dz6WvYkVEwktjzzM4BA4KiAXg9vCttAUVyZwLMFxm4ZLP",
    "wif_testnet": "cRgUDx1VRADBiBxWLAhsNJr7oPMjNcdNDxMMzaw1UgbLc134nb8u",
    "address_mainnet": "17sH3XuDoyEPWt6DCxBJp6QGQ8BSyhDDEZ",
+   "address_testnet": "mnPELazCczfeHzZpvX9ge1cbG7n9rfpp3V",
+   "segwit_mainnet": "bc1qfdf0yqlxhhaudd223gntf4alr42v7p08n9z4wp",
+   "segwit_testnet": "tb1qfdf0yqlxhhaudd223gntf4alr42v7p08erex4j",
    "odd_y": false,
    "taproot_key": "c525e9a6d8af39598d5e5343faa3ca663752f9bbea90c288fcbbc1b53d72a7a7",
    "taproot_output_key": "ee7cce7076768b3cef0450d881dee81c5040af8a35f3e1c7bd61821959378ece",
@@ -148,23 +150,19 @@
    "messages": [
     {
      "text": "FreeWallet app check",
-     "digest": "02348d3d670646f4b51584adba4e14cda860e64e669cc743bd291ac48962e5fa",
-     "bitcore_signature": "IHAxXGU+A0nncFs2m9LmORkpZh+zdlw5N+gA4OOM6KqSEO9sA8xMGSMDkaPPvSBztyZYSUjSQr39M477jxtI+00="
+     "digest": "02348d3d670646f4b51584adba4e14cda860e64e669cc743bd291ac48962e5fa"
     },
     {
      "text": "",
-     "digest": "80e795d4a4caadd7047af389d9f7f220562feb6196032e2131e10563352c4bcc",
-     "bitcore_signature": "IIeE0kuGenGUEHxZOj0P1R+XXSFpu3SJfANgV38TcuxhXNsluuEs60I8pNyLs4IGZT1bmmVJ1P9EYilbcBhI0y8="
+     "digest": "80e795d4a4caadd7047af389d9f7f220562feb6196032e2131e10563352c4bcc"
     },
     {
      "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
-     "digest": "cfaa374801123c07586b32d81c6a355bb6c2b2fe3c0564c8a91c0edbc6bafdc3",
-     "bitcore_signature": "Hw8degTtjDUduvGDX7SCbrpLxgJuG91rp+OrpseJC45Ge7L1IudgkaG3g+inYIFHmPlekfPMisVv8p73gk96Vdg="
+     "digest": "cfaa374801123c07586b32d81c6a355bb6c2b2fe3c0564c8a91c0edbc6bafdc3"
     },
     {
      "text": "héllo ☃",
-     "digest": "205f17f73c4822df19ca7e8eae7670eafdeab7c1b06aa79aa1aa8e3954a7920e",
-     "bitcore_signature": "IHmANz15aRkQHsp5WL+9V9gZtcF3jKNi8J4hY7AP+pI1I6GkTxpaa91l0vHTWYRpMoQS3vjEy7EiTrg8TzVOfOw="
+     "digest": "205f17f73c4822df19ca7e8eae7670eafdeab7c1b06aa79aa1aa8e3954a7920e"
     }
    ]
   },
@@ -175,6 +173,9 @@
    "wif_mainnet": "L51MpB97f7gSAw6iNgRmixAa96Bprog6BxY1u3Mbz7Y3ivSZgDzm",
    "wif_testnet": "cVNMH68y6BNhLNZym6Eu6GfdmKVEXFmnFzgV1Tp7VEC3yfZ4hgCF",
    "address_mainnet": "12ifBPmnPkLoVj9rhr4rzuqDo4DVqa2SXE",
+   "address_testnet": "mhEcUSrmCmn4GqdURR3Epq3Yf3pCkZTSsP",
+   "segwit_mainnet": "bc1qztvseua74q8efwsl3843yvpss8w2t8gsyzjdrf",
+   "segwit_testnet": "tb1qztvseua74q8efwsl3843yvpss8w2t8gswyf7c6",
    "odd_y": false,
    "taproot_key": "0a54f1a515ef778643529d117c930947ab1b661a8164123fffd2f9c94d5f6625",
    "taproot_output_key": "ef1a9c9f528bac4402b3ca81f9835b6ab6106ff0138f1cbe73cabd8c356c80d4",
@@ -231,23 +232,19 @@
    "messages": [
     {
      "text": "FreeWallet app check",
-     "digest": "02348d3d670646f4b51584adba4e14cda860e64e669cc743bd291ac48962e5fa",
-     "bitcore_signature": "INh+sMl0VVUzsVjRxj7b5xutl58hja5T7l0eCiK9Pkz9aFEAfoRqgKw5ZHv+VkXJH9E5rGwFBwAOl+0aYJGlaCE="
+     "digest": "02348d3d670646f4b51584adba4e14cda860e64e669cc743bd291ac48962e5fa"
     },
     {
      "text": "",
-     "digest": "80e795d4a4caadd7047af389d9f7f220562feb6196032e2131e10563352c4bcc",
-     "bitcore_signature": "H7K6LaByuSs0N/LQfm7LPQGNjbOaDK8YZ6WN83jTPWEnGfICMhdEP3EvapGJX0JDF5q7y7Tdj/jvMxJkCObb8Xk="
+     "digest": "80e795d4a4caadd7047af389d9f7f220562feb6196032e2131e10563352c4bcc"
     },
     {
      "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
-     "digest": "cfaa374801123c07586b32d81c6a355bb6c2b2fe3c0564c8a91c0edbc6bafdc3",
-     "bitcore_signature": "H8duNPOiY9DfE6YWIIk6IuF2oOzeMJwkOlRw7ouWjE4yNGP0DXpl3iBaN92g3WqhOPWln/hmlC54+TQ56IqTk78="
+     "digest": "cfaa374801123c07586b32d81c6a355bb6c2b2fe3c0564c8a91c0edbc6bafdc3"
     },
     {
      "text": "héllo ☃",
-     "digest": "205f17f73c4822df19ca7e8eae7670eafdeab7c1b06aa79aa1aa8e3954a7920e",
-     "bitcore_signature": "IEvtgL57PrBcDoII+mFBd2yOJqKUxDTaOy6Q73cNnl/QH0LjgtOkQ7Yn8xv3IwNrSIlsXSxDmT/qPIdzL+TrLM8="
+     "digest": "205f17f73c4822df19ca7e8eae7670eafdeab7c1b06aa79aa1aa8e3954a7920e"
     }
    ]
   },
@@ -258,6 +255,9 @@
    "wif_mainnet": "L1a16iwTWkKLxmQSxvtfeb6vNm8jMkXp3jkrFZBxkQEAJyVNBsoP",
    "wif_testnet": "cRvzZdwJwp1c8CsiMLho1ubyzzS92CdW7muKMyeUFWtAZiasowzA",
    "address_mainnet": "12B5yTqFHaULWY69wB5UNkjQf5SjQRyhcC",
+   "address_testnet": "mgh3GWvE6bubHeZmek3rCfwjX53SJvxi3z",
+   "segwit_mainnet": "bc1qpnsxlcmurcgh52haf4ep8h0gz8wnyz0p9853u0",
+   "segwit_testnet": "tb1qpnsxlcmurcgh52haf4ep8h0gz8wnyz0p0p0z8u",
    "odd_y": true,
    "taproot_key": "db23151a29834d5125d310ce119dac0ce9f9948a3d80334b6eb5d334d1af730b",
    "taproot_output_key": "2e03813db7383246f56cad7834f5ed7926cccf68f79e88200ece246365e31540",
@@ -314,23 +314,19 @@
    "messages": [
     {
      "text": "FreeWallet app check",
-     "digest": "02348d3d670646f4b51584adba4e14cda860e64e669cc743bd291ac48962e5fa",
-     "bitcore_signature": "IOAMogz6SuHI7LyQLruxarEeL94JlKaNGHBKmRREEXeiGgYFLlFWkwZjALj6miErDe/hVZQbADXl/VoaVzn9H70="
+     "digest": "02348d3d670646f4b51584adba4e14cda860e64e669cc743bd291ac48962e5fa"
     },
     {
      "text": "",
-     "digest": "80e795d4a4caadd7047af389d9f7f220562feb6196032e2131e10563352c4bcc",
-     "bitcore_signature": "HzXdwEEffW0QfEYlJRxTvcruwaxWGAzdywxxOH/p43e0JZxmUncolBcPiwnEx/+auuBgch6jpPpHOUnRizO3Xq4="
+     "digest": "80e795d4a4caadd7047af389d9f7f220562feb6196032e2131e10563352c4bcc"
     },
     {
      "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
-     "digest": "cfaa374801123c07586b32d81c6a355bb6c2b2fe3c0564c8a91c0edbc6bafdc3",
-     "bitcore_signature": "IFZ9q4bIE867xrA6ssqY6cYtxW/B3OGdCcn4q+h5kvHsDLb+wGDqk1faHOxw43uDDw5fcIScSRyDgqeGg8PN1ME="
+     "digest": "cfaa374801123c07586b32d81c6a355bb6c2b2fe3c0564c8a91c0edbc6bafdc3"
     },
     {
      "text": "héllo ☃",
-     "digest": "205f17f73c4822df19ca7e8eae7670eafdeab7c1b06aa79aa1aa8e3954a7920e",
-     "bitcore_signature": "IC/64KymzNMFktmW7xjmXMHLvIoPu23w2MZEI2H/GHVtSPMfDL5VETlB0hH9GYzJIXh6Tz3j3hBqa4p3JSZ4FHo="
+     "digest": "205f17f73c4822df19ca7e8eae7670eafdeab7c1b06aa79aa1aa8e3954a7920e"
     }
    ]
   },
@@ -341,6 +337,9 @@
    "wif_mainnet": "L4tXf9LXtJNywChM8spLFAWfTtYH9CCEhQYT4eJUtSRUbCPuagwz",
    "wif_testnet": "cVFX84LPKN5F6eAcXHdTcV1j67qgoeHvmSgvB4kzPZ5UqwRdsh7T",
    "address_mainnet": "1Dcyowfp46MDkW5xphgpH3zWzs1v9FToB6",
+   "address_testnet": "mt8w6zkns7nUXcZaYGfC6yCqrrcd3nttXZ",
+   "segwit_mainnet": "bc1q3fhh67gejhj42le654emca0d2t3f568ea0lerc",
+   "segwit_testnet": "tb1q3fhh67gejhj42le654emca0d2t3f568ehfy2ct",
    "odd_y": true,
    "taproot_key": "8f3bc3a6383084d94299ef6d43ea55ffa2d1c082ff2f217b89116334b75833ef",
    "taproot_output_key": "44281585c4b93569fe4f35d3dc728722912fa5219a491016e4fcb8263d1c6ace",
@@ -397,23 +396,19 @@
    "messages": [
     {
      "text": "FreeWallet app check",
-     "digest": "02348d3d670646f4b51584adba4e14cda860e64e669cc743bd291ac48962e5fa",
-     "bitcore_signature": "IIFiZ0pCk/OU9/CmYB+QzJRvJ+29X1T6OhBxIhotKdqocgR+flhz9B2ULaaI7CVoJ8NMG+6TqaLrjbL9t6IiZIM="
+     "digest": "02348d3d670646f4b51584adba4e14cda860e64e669cc743bd291ac48962e5fa"
     },
     {
      "text": "",
-     "digest": "80e795d4a4caadd7047af389d9f7f220562feb6196032e2131e10563352c4bcc",
-     "bitcore_signature": "H3C0+ynk0sVwfOyYfvWoI5uS8rrzaotJ244lq9QiTTAWSUPX+/hj/DXm/uYSRJ/wx3OXgmMikGKhUHMtEhklL5U="
+     "digest": "80e795d4a4caadd7047af389d9f7f220562feb6196032e2131e10563352c4bcc"
     },
     {
      "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
-     "digest": "cfaa374801123c07586b32d81c6a355bb6c2b2fe3c0564c8a91c0edbc6bafdc3",
-     "bitcore_signature": "H+oKJl05S62noW9sfH/c9tETWEmuqzG+mRY1E5Pd/XVlcYzo5lxiRbkMxp6MfwRsYWLiL9DRk+fwEmtzP4RIE7M="
+     "digest": "cfaa374801123c07586b32d81c6a355bb6c2b2fe3c0564c8a91c0edbc6bafdc3"
     },
     {
      "text": "héllo ☃",
-     "digest": "205f17f73c4822df19ca7e8eae7670eafdeab7c1b06aa79aa1aa8e3954a7920e",
-     "bitcore_signature": "H872NxdEpt1+iYU3djnfyMaYla1IUMNoIuneRCro8qveMbUBzvYefFMZW9ARrXf4P0OkWS4TTi1FXGKybOOwj3Y="
+     "digest": "205f17f73c4822df19ca7e8eae7670eafdeab7c1b06aa79aa1aa8e3954a7920e"
     }
    ]
   },
@@ -424,6 +419,9 @@
    "wif_mainnet": "KxVQERU9ctWUBvNgP94AYvtBSxJAL1n7fbEjfUMQW48wKA2Fj1cU",
    "wif_testnet": "cNrPhLU13xCjMMqwmYsHvFPF5BbZzTsojdPCmtov1AnwZu645Ngb",
    "address_mainnet": "17nBm7UeaEuFGKivRKz1aqbwHN6QnCSnFg",
+   "address_testnet": "mnJ94AZdPGLW3SCY8txPQkpG9Mh7kmym8d",
+   "segwit_mainnet": "bc1qffw8f96uae89ad7s8se8j47uws8pnpkguepy8a",
+   "segwit_testnet": "tb1qffw8f96uae89ad7s8se8j47uws8pnpkgkl6huw",
    "odd_y": true,
    "taproot_key": "ab20a54dcdb083bed3cb0e8547a79941913d52b4cad26e132a2382d2e4689818",
    "taproot_output_key": "351910eeb8ee84b3ddfc7ea7ee4cea27fc46ae0303a95fb377340f8f9a7fce59",
@@ -480,23 +478,19 @@
    "messages": [
     {
      "text": "FreeWallet app check",
-     "digest": "02348d3d670646f4b51584adba4e14cda860e64e669cc743bd291ac48962e5fa",
-     "bitcore_signature": "H2/O21/KRVaG+4dOflFlJORbYhUcKNgtVvnwZfHBXWwOW5MBv71Crh5GEDXejaDi/RcryE58EM0wBIJCLlN7kgM="
+     "digest": "02348d3d670646f4b51584adba4e14cda860e64e669cc743bd291ac48962e5fa"
     },
     {
      "text": "",
-     "digest": "80e795d4a4caadd7047af389d9f7f220562feb6196032e2131e10563352c4bcc",
-     "bitcore_signature": "H8LlDwWbGIt8PYIaxbr15GKSKtAZR2XpPfNRfscej384AnIFR2spczdPJwosG1bZy0xTHN7C8mJTgZLLc0x4ods="
+     "digest": "80e795d4a4caadd7047af389d9f7f220562feb6196032e2131e10563352c4bcc"
     },
     {
      "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
-     "digest": "cfaa374801123c07586b32d81c6a355bb6c2b2fe3c0564c8a91c0edbc6bafdc3",
-     "bitcore_signature": "IHI0FaH1YR+J1nX5eQLtHi6+DQDOrcuiXCltonjBH34HJjcHOS4lgc/bAC56NyWDHUhAyETtAO9/BBuZgIJqUEg="
+     "digest": "cfaa374801123c07586b32d81c6a355bb6c2b2fe3c0564c8a91c0edbc6bafdc3"
     },
     {
      "text": "héllo ☃",
-     "digest": "205f17f73c4822df19ca7e8eae7670eafdeab7c1b06aa79aa1aa8e3954a7920e",
-     "bitcore_signature": "IAQQVu9O3zWgoylOWvpdfhdFXHb6/0Qjq4NaAZ4JF0GlQf/ZZylXERZ4TUvzD3p3fZ7DUL9M81eQOF9TtzgPnO4="
+     "digest": "205f17f73c4822df19ca7e8eae7670eafdeab7c1b06aa79aa1aa8e3954a7920e"
     }
    ]
   },
@@ -507,6 +501,9 @@
    "wif_mainnet": "5JvzLXcwXDnmutroQ4TwZ6oMqGre116h1EihcebSTSV6dvhFvt9",
    "wif_testnet": "92hcvGSV7SrusxN62QMrRhMKUwDMAAdtMBaehGwwoBE9QvbiuM2",
    "address_mainnet": "1PsjSBHZDi4sWuMpqyPe627qFm9fcJvvzd",
+   "address_testnet": "n4PgjENY2jW8J1qSZYN1uwLA7kkNYYyGJo",
+   "segwit_mainnet": null,
+   "segwit_testnet": null,
    "odd_y": true,
    "taproot_key": "ebde995d2e8d040dcfb3e0d872904ac56d4c2d93ada2ba307903a40413c3a9b8",
    "taproot_output_key": "5c3f7c50296b58462ceb7895c0dca5ad605b2865ea54bee9f8deccf7438d64cc",
@@ -563,23 +560,19 @@
    "messages": [
     {
      "text": "FreeWallet app check",
-     "digest": "02348d3d670646f4b51584adba4e14cda860e64e669cc743bd291ac48962e5fa",
-     "bitcore_signature": "G/dz2RcKY5xqkPOnOAfGf4aETe+1GN9FgV7pFaNheygAQ3QiiLb5L+6palKbpX+mOtNwuFXgm6pNESFCLL6/yhM="
+     "digest": "02348d3d670646f4b51584adba4e14cda860e64e669cc743bd291ac48962e5fa"
     },
     {
      "text": "",
-     "digest": "80e795d4a4caadd7047af389d9f7f220562feb6196032e2131e10563352c4bcc",
-     "bitcore_signature": "G0UljQ/avxd2DLU7lr72RtvPyA9CUGAjcFCTDIOybgepHT2CHQnCIQe8iYOelQk1fte7gDw+kKtoaDgxr02lPZs="
+     "digest": "80e795d4a4caadd7047af389d9f7f220562feb6196032e2131e10563352c4bcc"
     },
     {
      "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
-     "digest": "cfaa374801123c07586b32d81c6a355bb6c2b2fe3c0564c8a91c0edbc6bafdc3",
-     "bitcore_signature": "HDeoM2dQiov2n0ltaeL4EztjI0RbT/4FcFm1+HfZYh8URoCtA8HCzqdnV9+saXg2eMGtL1FK0OwhFKLBIXeISSU="
+     "digest": "cfaa374801123c07586b32d81c6a355bb6c2b2fe3c0564c8a91c0edbc6bafdc3"
     },
     {
      "text": "héllo ☃",
-     "digest": "205f17f73c4822df19ca7e8eae7670eafdeab7c1b06aa79aa1aa8e3954a7920e",
-     "bitcore_signature": "HFzTf+eeNfQaVyLBqm/7mRmu8CqxuInke80xY0F3clSyViLppRRaSzZiGYEcPy2xIuTxdj2FpubOLPuoM98DKJ0="
+     "digest": "205f17f73c4822df19ca7e8eae7670eafdeab7c1b06aa79aa1aa8e3954a7920e"
     }
    ]
   },
@@ -590,6 +583,9 @@
    "wif_mainnet": "5KWdgNc1PkpnoUJYJLsHvP3t5wV4NCofML1KFqyPsxSpq2tqWSe",
    "wif_testnet": "93HGG7RYyytvmXopvgmCnybqjbqmXNLrhGsGLUKuDhBsc81HP6f",
    "address_mainnet": "1P7EjawjQzcgzGNoQW5FPkoTK1gbn58aMj",
+   "address_testnet": "n3dC2e2iE23wmNrR853dDg1nB1HJap54Ls",
+   "segwit_mainnet": null,
+   "segwit_testnet": null,
    "odd_y": true,
    "taproot_key": "8fa6c2e0f9a366f2e0fd2e4dab3558fd0582860fb2d027bf07347a31beb1c725",
    "taproot_output_key": "7ecd55447cd49446ba424b25eaef54144b44a1d2051725eb8cbb360ad388274b",
@@ -646,23 +642,19 @@
    "messages": [
     {
      "text": "FreeWallet app check",
-     "digest": "02348d3d670646f4b51584adba4e14cda860e64e669cc743bd291ac48962e5fa",
-     "bitcore_signature": "G7aHLOzlJ+WmtDNhEDGT46dN0Lznn+VRYbMCrFz44anbMsupwIPSm0QrZcepdqeiBNem/v78bfXpD6wFedGj9Ms="
+     "digest": "02348d3d670646f4b51584adba4e14cda860e64e669cc743bd291ac48962e5fa"
     },
     {
      "text": "",
-     "digest": "80e795d4a4caadd7047af389d9f7f220562feb6196032e2131e10563352c4bcc",
-     "bitcore_signature": "HABRC0FjhqKvniPY8xv0EJ6Cl/pWE0mKjdLIQYoFiujXfyZsuvXAj9gcxDdpBI9RJ2QMSIigt1V8V7sqGt+v0a4="
+     "digest": "80e795d4a4caadd7047af389d9f7f220562feb6196032e2131e10563352c4bcc"
     },
     {
      "text": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
-     "digest": "cfaa374801123c07586b32d81c6a355bb6c2b2fe3c0564c8a91c0edbc6bafdc3",
-     "bitcore_signature": "HLvoxWWzMnOLCy9mvIO3JXcWD9jYLTfsdfyHwteHr16jEeorki/hTdwvlaaqhtUwRoAXNPboqkE71o0tC3+/6XM="
+     "digest": "cfaa374801123c07586b32d81c6a355bb6c2b2fe3c0564c8a91c0edbc6bafdc3"
     },
     {
      "text": "héllo ☃",
-     "digest": "205f17f73c4822df19ca7e8eae7670eafdeab7c1b06aa79aa1aa8e3954a7920e",
-     "bitcore_signature": "HMLI4DzrXwBbXuxzGnxJNWKczGI00N1h1ahrJXMMxoMsFTkXySwO5SiG2bM+YNZL/XgPyRZakChffqzNrIc3Xfg="
+     "digest": "205f17f73c4822df19ca7e8eae7670eafdeab7c1b06aa79aa1aa8e3954a7920e"
     }
    ]
   }

@@ -28,6 +28,9 @@ ctx.describe = vm.runInContext(`(function (keyHex, compressed, digests, aux, mes
     wif_mainnet: core.toWIF(),
     wif_testnet: new bc.PrivateKey({ bn: core.bn, compressed: compressed, network: bc.Networks.testnet }).toWIF(),
     address_mainnet: core.toAddress(bc.Networks.livenet).toString(),
+    address_testnet: core.toPublicKey().toAddress(bc.Networks.testnet).toString(),
+    segwit_mainnet: compressed ? bitcoinjs.payments.p2wpkh({ pubkey: pair4.publicKey, network: bitcoinjs.networks.bitcoin }).address : null,
+    segwit_testnet: compressed ? bitcoinjs.payments.p2wpkh({ pubkey: pair4.publicKey, network: bitcoinjs.networks.testnet }).address : null,
     odd_y: pub33[0] === 3,
     taproot_key: B.from(FWTaproot.tweakPrivateKey(key, pub33)).toString('hex'),
     taproot_output_key: B.from(FWTaproot.outputScriptFromPubkey(pub33, 'mainnet')).slice(2).toString('hex'),
@@ -53,7 +56,7 @@ ctx.describe = vm.runInContext(`(function (keyHex, compressed, digests, aux, mes
     });
   });
   messages.forEach(function (text) {
-    out.messages.push({ text: text, digest: Message(text).magicHash().toString('hex'), bitcore_signature: Message(text).sign(core) });
+    out.messages.push({ text: text, digest: Message(text).magicHash().toString('hex') });
   });
   return JSON.stringify(out);
 })`, ctx);

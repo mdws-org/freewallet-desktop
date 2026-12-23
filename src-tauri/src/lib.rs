@@ -10,6 +10,7 @@ use tauri::{Url, WebviewUrl, WebviewWindowBuilder};
 
 mod art_viewer;
 mod kdf;
+mod address;
 mod sign;
 mod vault;
 mod wallet;

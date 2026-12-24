@@ -169,9 +169,9 @@ const NW_SIGN = `function (r, done) {
     return B.concat([B.from([0x6a, d.length]), d]);
   };
   var cases = [];
-  // The API composes version 2 with a replaceable first input. The release rebuilt such a
-  // transaction before signing it (version 1 on its bitcore path, final sequence numbers on
-  // its builder path); Frogwallet signs it as composed. A shape gives a case the release's own form.
+  // Version 2 with a replaceable first input. The release rebuilt such a transaction before
+  // signing it (version 1 on its bitcore path, final sequence numbers on its builder path);
+  // Frogwallet signs what it is given. A shape gives a case the release's own form.
   var add = function (name, source, destination, message, shape) {
     var a = parent(source), b = parent(source), tx = new J.Transaction(), parents = {};
     tx.version = (shape && shape.version) || 2;

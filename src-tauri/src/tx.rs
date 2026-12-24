@@ -630,9 +630,15 @@ pub(crate) mod tests {
     }
 
     pub(crate) fn read_composed(case: &Value) -> Result<Read, Refusal> {
+        read_composed_as(case, |_| ())
+    }
+
+    /// A composed transaction read for a key whose public data `change` has altered.
+    fn read_composed_as(case: &Value, change: impl FnOnce(&mut Own)) -> Result<Read, Refusal> {
         let result = &case["result"];
         let tx = parse(text(result, "rawtransaction")).unwrap();
-        let own = own_of(case, &tx);
+        let mut own = own_of(case, &tx);
+        change(&mut own);
         let prevouts = (0..tx.input.len())
             .map(|i| TxOut { value: Amount::from_sat(result["inputs_values"][i].as_u64().unwrap()), script_pubkey: script(result["lock_scripts"][i].as_str().unwrap()) })
             .collect();
@@ -981,6 +987,29 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn data_that_does_not_fit_one_message_of_this_key_is_refused() {
+        let key = key_of(&serde_json::json!({ "key": "0", "network": "mainnet" }));
+        let (source, own_script) = own_segwit(&key);
+        let change = || out(990_000, &own_script);
+        let refusal = |outputs: Vec<TxOut>| {
+            let (unsigned, parents) = spending(&key, outputs);
+            read(&key, &source, false, &unsigned, &parents, None).err()
+        };
+        // One OP_RETURN reads; the same bytes split over two do not.
+        assert_eq!(refusal(vec![data_output(&key, &[30, 1, 2, 3, 4]), change()]), None);
+        assert_eq!(refusal(vec![data_output(&key, &[30, 1, 2]), data_output(&key, &[3, 4]), change()]), Some(Refusal::UnknownData));
+        // A classic send names its recipient by an output: with none it is refused.
+        let classic = [&[0u8, 0, 0, 0][..], &1u64.to_be_bytes(), &5u64.to_be_bytes()].concat();
+        assert_eq!(refusal(vec![out(600, STRANGER), data_output(&key, &classic), change()]), None);
+        assert_eq!(refusal(vec![data_output(&key, &classic), change()]), Some(Refusal::UnknownData));
+        // Multisig data outputs whose third key is not the signing key's: this key could not take the bitcoin back.
+        let v = compose_vectors();
+        let case = v["cases"].as_array().unwrap().iter().find(|c| text(c, "id") == "broadcast-long-multisig").unwrap();
+        assert!(read_composed_as(case, |_| ()).is_ok());
+        assert_eq!(read_composed_as(case, |own| own.public = vec![3; 33]).err(), Some(Refusal::UnknownOutput));
+    }
+
+    #[test]
     fn a_payment_to_a_witness_version_the_wallet_does_not_hold_is_read_and_shown() {
         // BIP 360 proposes witness version 2 outputs; any version from 2 to 16 is shown by its address.
         let key = key_of(&serde_json::json!({ "key": "0", "network": "mainnet" }));
@@ -1014,6 +1043,14 @@ pub(crate) mod tests {
         };
         let marker = || out(0, "6a08434e545250525459");
         let envelope = |reveal: String| Envelope { script: hex::encode(&envelope_script), reveal };
+
+        // A commit that spends a legacy input: signing it changes its id, and the reveal would spend nothing.
+        let own = Own::of(&key).unwrap();
+        let legacy = address_of(&own.p2pkh, false).unwrap();
+        let (legacy_commit, legacy_parents) = spending_from(own.p2pkh.clone(), vec![commit_out.clone(), TxOut { value: Amount::from_sat(997_000), script_pubkey: own.p2pkh.clone() }]);
+        let spends_it = TxIn { previous_output: OutPoint { txid: parse_any(&legacy_commit).compute_txid(), vout: 0 }, script_sig: ScriptBuf::new(), sequence: Sequence::MAX, witness: Witness::new() };
+        let legacy_reveal = hex::encode(serialize(&Transaction { version: Version::TWO, lock_time: LockTime::ZERO, input: vec![spends_it], output: vec![marker()] }));
+        assert_eq!(read(&key, &legacy, false, &legacy_commit, &legacy_parents, Some(&envelope(legacy_reveal))).err(), Some(Refusal::EnvelopeMismatch));
 
         let good = envelope(reveal_with(vec![marker(), out(546, &own_script)]));
         let read_ok = read(&key, &source, false, &commit, &parents, Some(&good)).unwrap();

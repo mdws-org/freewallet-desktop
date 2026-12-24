@@ -48,7 +48,7 @@ const REFERENCE_VERSION = '2.2.1';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // The test window is never in front, and App Nap would throttle its page timers.
-const TAURI_ARGS = ['-NSAppSleepDisabled', 'YES'];
+const TAURI_ARGS = process.platform === 'darwin' ? ['-NSAppSleepDisabled', 'YES'] : [];
 // On a locked build host the window is never visible, and WebKit can suspend a
 // hidden page that sits idle for a few seconds (the test build's WebKit
 // switches in test_hooks.rs do not always prevent it). A page with a running
@@ -75,6 +75,11 @@ function messageSignatureVerifies(message, signatureBase64, publicKeyHex) {
   const key = createPublicKey({ key: spki, format: 'der', type: 'spki' });
   // verify hashes its input once more: the signed digest is the double hash.
   return verifySignature('sha256', once, { key, dsaEncoding: 'ieee-p1363' }, sig.subarray(1));
+}
+
+// The program to start: inside a macOS .app bundle, or the binary itself (a Linux test build).
+function appBinary(app) {
+  return existsSync(join(app, 'Contents/Info.plist')) ? macosBinary(app) : app;
 }
 
 function macosBinary(app) {
@@ -164,10 +169,13 @@ const NW_SIGN = `function (r, done) {
     return B.concat([B.from([0x6a, d.length]), d]);
   };
   var cases = [];
-  var add = function (name, source, destination, message) {
+  // The API composes version 2 with a replaceable first input. The release rebuilt such a
+  // transaction before signing it (version 1 on its bitcore path, final sequence numbers on
+  // its builder path); Frogwallet signs it as composed. A shape gives a case the release's own form.
+  var add = function (name, source, destination, message, shape) {
     var a = parent(source), b = parent(source), tx = new J.Transaction(), parents = {};
-    tx.version = 2;
-    tx.addInput(B.from(a.getHash()), 0, 0xfffffffd);
+    tx.version = (shape && shape.version) || 2;
+    tx.addInput(B.from(a.getHash()), 0, shape && shape.final ? 0xffffffff : 0xfffffffd);
     tx.addInput(B.from(b.getHash()), 1, 0xffffffff);
     tx.addOutput(script(destination), 10000);
     if (message) tx.addOutput(message === filler ? filler : hidden(a.getId(), message), 0);
@@ -186,6 +194,9 @@ const NW_SIGN = `function (r, done) {
   // A BTCpay (message type 11) for a made-up order match, and a data output that is no message.
   add('btcpay', segwit, legacy2, B.concat([B.from([11]), B.alloc(32, 0xaa), B.alloc(32, 0xbb)]));
   add('unknown data', segwit, legacy, filler);
+  // In the form the release signs without rebuilding: the two builds must agree to the byte.
+  add('legacy v1', legacy, legacy2, null, { version: 1 });
+  add('segwit final', segwit, legacy, null, { final: true });
   // The second part of a two-part P2SH send: each input's script holds the script it redeems
   (function () {
     var a = parent(legacy), b = parent(legacy), tx = new J.Transaction();
@@ -216,9 +227,9 @@ const NW_SIGN = `function (r, done) {
     var env = { revealHex: reveal.toHex(), commitHex: commit.toHex(), envelopeScript: leaf.toString('hex'), controlBlock: B.from(p.witness[1]).toString('hex'),
       revealPubkey: B.from(xonly).toString('hex'), lockScript: B.from(p.output).toString('hex'), value: 330 };
     // The same two transactions as the API's compose answer gives them, with the commit's parent.
-    var r = { rawtransaction: env.commitHex, reveal_rawtransaction: env.revealHex, envelope_script: env.envelopeScript, reveal_control_block: env.controlBlock,
+    var composed = { rawtransaction: env.commitHex, reveal_rawtransaction: env.revealHex, envelope_script: env.envelopeScript, reveal_control_block: env.controlBlock,
       reveal_pubkey: env.revealPubkey, reveal_lock_scripts: [env.lockScript], reveal_inputs_values: [env.value] };
-    envelopes.push({ name: name, source: source, env: env, r: r, parents: parents, fee: from.outs[0].value - 40000, signed: FWTaproot.signEnvelopeReveal(env, wif, 'mainnet') });
+    envelopes.push({ name: name, source: source, env: env, r: composed, parents: parents, fee: from.outs[0].value - 40000, signed: FWTaproot.signEnvelopeReveal(env, wif, 'mainnet') });
   };
   var wifOf = function (address) { return new CWPrivateKey(getPrivateKey('mainnet', address)).getWIF(); };
   envelope('segwit', segwit, B.from(require('bitcore-lib').PrivateKey.fromWIF(wifOf(segwit)).toPublicKey().toBuffer()).slice(1), wifOf(segwit));
@@ -297,6 +308,28 @@ function tauriScript(params) {
       return input.witness.length === 1 && J.ecc.verifySchnorr(B.from(tx.hashForWitnessV1(i, scripts, values, 0)), scripts[i].slice(2), B.from(input.witness[0]));
     });
   };
+  // A transaction with its signatures taken out.
+  var bare = function (hex) {
+    var tx = bitcoinjs6.Transaction.fromHex(hex);
+    tx.ins.forEach(function (input) { input.script = bitcoinjs6.Buffer.alloc(0); input.witness = []; });
+    return tx.toHex();
+  };
+  // Whether every input of a signed legacy or Segwit spend carries a SIGHASH_ALL signature that
+  // verifies under a public key that hashes to the output it spends.
+  var ecdsaVerifies = function (c, signed) {
+    var J = bitcoinjs6, B = J.Buffer, tx = J.Transaction.fromHex(signed), pre = FWTaproot.prevoutsFromParents(c.unsigned, c.parents);
+    return tx.ins.every(function (input, i) {
+      var script = B.from(pre[i].script), segwit = script.length === 22, parts = segwit ? input.witness : J.script.decompile(input.script);
+      if (!parts || parts.length !== 2) return false;
+      var sig = J.script.signature.decode(B.from(parts[0])), pub = B.from(parts[1]), hash = B.from(J.crypto.hash160(pub));
+      var pays = B.concat([B.from('76a914', 'hex'), hash, B.from('88ac', 'hex')]);
+      if (!(segwit ? script.slice(2).equals(hash) : script.equals(pays))) return false;
+      var digest = segwit ? tx.hashForWitnessV0(i, pays, pre[i].value, 1) : tx.hashForSignature(i, script, 1);
+      return sig.hashType === 1 && J.ecc.verify(B.from(digest), pub, B.from(sig.signature));
+    });
+  };
+  // What the shell signed first for each case: ECDSA signatures are deterministic, so a second signature is the same bytes.
+  var first = {};
   var revealVerifies = function (e, hex) {
     var J = bitcoinjs6, B = J.Buffer, tx = J.Transaction.fromHex(hex),
       h = tx.hashForWitnessV1(0, [B.from(e.env.lockScript, 'hex')], [e.env.value], 0, FWTaproot.tapleafHash(B.from(e.env.envelopeScript, 'hex'), 0xc0));
@@ -370,7 +403,12 @@ function tauriScript(params) {
       signCase(c, function (signed) {
         if (typeof signed !== 'string') rep('sign tx ' + c.name + ' not signed: ' + signErrorText());
         else if (c.name === 'taproot') rep('sign tx taproot same=' + (blank(signed) === blank(c.signed)) + ' verifies=' + taprootVerifies(c, signed) + ' fresh=' + (signed !== c.signed));
-        else rep('sign tx ' + c.name + ' same=' + (signed === c.signed));
+        else {
+          first[c.name] = signed;
+          // Signed as composed, with signatures that verify; and where the release signed that same transaction, the same bytes.
+          rep('sign tx ' + c.name + ' composed=' + (bare(signed) === bare(c.unsigned)) + ' verifies=' + ecdsaVerifies(c, signed)
+            + ' release=' + (signed === c.signed ? 'same' : (bare(c.signed) === bare(c.unsigned) ? 'differs' : 'rebuilt')));
+        }
         cases();
       });
     };
@@ -383,7 +421,7 @@ function tauriScript(params) {
         rep('locked sign=' + signed + ' text=' + signErrorText());
         hostOpenWallet(P.walletPass).then(function (reason) {
           signCase(P.signCases[0], function (signed) {
-            rep('reopened sign same=' + (!reason && signed === P.signCases[0].signed) + ' text=' + signErrorText());
+            rep('reopened sign same=' + (!reason && typeof signed === 'string' && signed === first[P.signCases[0].name]) + ' text=' + signErrorText());
             next();
           });
         });
@@ -779,7 +817,7 @@ function tauriScript(params) {
               drained(function () {
                 limits().then(function (before) {
                   signCase(pay, function (signed) {
-                    rep('btcpay locked=' + !isWalletUnlocked() + ' sign same=' + (signed === pay.signed) + ' page ' + held());
+                    rep('btcpay locked=' + !isWalletUnlocked() + ' signed=' + (typeof signed === 'string' && bare(signed) === bare(pay.unsigned) && ecdsaVerifies(pay, signed)) + ' page ' + held());
                     limits().then(function (after) {
                       rep('btcpay limits ' + after.per_payment + '/' + after.per_day + ' counted=' + (after.spent_today - before.spent_today === 10000 + pay.fee));
                       signCase(P.signCases[0], function (signed) {
@@ -808,6 +846,8 @@ function tauriScript(params) {
 // What the shell build reports for the transactions it does not sign.
 const SIGN_REPORT = {
   taproot: 'sign tx taproot same=true verifies=true fresh=true',
+  'legacy v1': 'sign tx legacy v1 composed=true verifies=true release=same',
+  'segwit final': 'sign tx segwit final composed=true verifies=true release=same',
   'unknown data': 'sign tx unknown data not signed: Error signing transaction! Frogwallet does not recognise the Counterparty data in this transaction, so it did not sign it.',
   p2sh: 'sign tx p2sh not signed: Error signing transaction! Frogwallet does not sign the P2SH data encoding.',
 };
@@ -829,7 +869,7 @@ async function tauri(app, nwResult) {
     signCases: r.signCases, signEnvelopes: r.signEnvelopes, keyViews: r.keyViews }), { mode: 0o600 });
   const lines = [];
   // FW_TEST_APPROVE answers the shell's "Sign this?" box, whose text the test build prints.
-  const child = spawn(macosBinary(app), TAURI_ARGS, { env: { ...process.env, FW_TEST_SCRIPT: script, FW_TEST_PICK: savePath, FW_TEST_APPROVE: 'sign' }, stdio: ['ignore', 'pipe', 'inherit'], detached: true });
+  const child = spawn(appBinary(app), TAURI_ARGS, { env: { ...process.env, FW_TEST_SCRIPT: script, FW_TEST_PICK: savePath, FW_TEST_APPROVE: 'sign' }, stdio: ['ignore', 'pipe', 'inherit'], detached: true });
   try {
     await new Promise((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error('timed out; got: ' + lines.join(' | '))), Number(process.env.FW_CHECK_TIMEOUT_MS) || 600000);
@@ -872,7 +912,7 @@ async function tauri(app, nwResult) {
     'reveal key wrong=wrong-password right same=true',
     'reveal seed wrong=wrong-password',
     'sign verifies=true nwjs verifies=true other message=false',
-    ...r.signCases.map((c) => SIGN_REPORT[c.name] || `sign tx ${c.name} same=true`),
+    ...r.signCases.map((c) => SIGN_REPORT[c.name] || `sign tx ${c.name} composed=true verifies=true release=rebuilt`),
     ...r.signEnvelopes.map((e) => `sign envelope ${e.name} same=true verifies=true fresh=true commit=true`),
     // Every transaction but the P2SH one reaches the shell, which is never asked for a key
     `sign keys shown=0 shell asked=${r.signCases.length - 1 + r.signEnvelopes.length} page seed=false key=false keys=0`,
@@ -882,7 +922,7 @@ async function tauri(app, nwResult) {
     ...r.signCases.filter((c) => c.name === 'segwit' || c.name === 'taproot').map((c) => `box Sign this transaction? | From: ${c.source} | Bitcoin payment, with no Counterparty data. |  | Bitcoin out: 0.00010000 BTC to ${c.destination} | Fee: ${btc(c.fee)} | Change: 0.00020000 BTC back to your address`),
     ...r.signCases.filter((c) => c.name === 'btcpay').map((c) => `box Sign this transaction? | From: ${c.source} | Counterparty: BTCpay, the bitcoin side of an order match | Order match: ${'aa'.repeat(32)}_${'bb'.repeat(32)} | The wallet cannot check that this order match is real. |  | Bitcoin out: 0.00010000 BTC to ${c.destination} | Fee: ${btc(c.fee)} | Change: 0.00020000 BTC back to your address`),
     ...r.signEnvelopes.map((e) => `box Sign this transaction? | From: ${e.source} | Counterparty: Broadcast | The wallet did not check the details. |  | Bitcoin out: none to other addresses | Fee: ${btc(e.fee)} | Change: 0.00040000 BTC back to your address |  | This signs two transactions: a commit, and the reveal that spends it.`),
-    'btcpay locked=true sign same=true page seed=false key=false keys=0',
+    'btcpay locked=true signed=true page seed=false key=false keys=0',
     'btcpay limits 1000000/5000000 counted=true',
     'btcpay locked other sign=false text=Error signing transaction! The wallet is locked.',
     'btcpay off sign=false text=Error signing transaction! The wallet is locked.',
@@ -921,7 +961,7 @@ async function tauri(app, nwResult) {
     `imported addr0=${r.addrs[0]} selected=${r.walletAddress}`,
   ];
   const names = r.signCases.map((c) => c.name).join(',') + ' / ' + r.signEnvelopes.map((e) => e.name).join(',');
-  if (names !== 'legacy,legacy to segwit,segwit,segwit 2,taproot,btcpay,unknown data,p2sh / segwit,taproot') want.push('every signing case from the NW.js build (got ' + names + ')');
+  if (names !== 'legacy,legacy to segwit,segwit,segwit 2,taproot,btcpay,unknown data,legacy v1,segwit final,p2sh / segwit,taproot') want.push('every signing case from the NW.js build (got ' + names + ')');
   const missing = want.filter((w) => !lines.includes(w));
   if (!lines.some((l) => l.startsWith('box Sign this message? | With: ') && l.includes(' | Message: | ' + SIGN_MESSAGE + ' | '))) missing.push('the box for a signed message, with its text');
   // A transaction the shell refuses, or is not asked about, puts no box on the screen
@@ -1038,7 +1078,7 @@ async function art(app) {
       missing: ART_BASE + 'fw-art-check-missing.png',
       plain: ART_BASE.replace('https:', 'http:') + ART_FILE,
     }), { mode: 0o600 });
-    const child = spawn(macosBinary(app), TAURI_ARGS, { env: { ...process.env, FW_TEST_SCRIPT: script }, stdio: ['ignore', 'pipe', 'inherit'], detached: true });
+    const child = spawn(appBinary(app), TAURI_ARGS, { env: { ...process.env, FW_TEST_SCRIPT: script }, stdio: ['ignore', 'pipe', 'inherit'], detached: true });
     try {
       await new Promise((resolve, reject) => {
         const timer = setTimeout(() => reject(new Error('timed out; got: ' + lines.join(' | '))), 120000);
@@ -1186,7 +1226,7 @@ async function servers(app) {
   // The address is the well-known burn address: a balance lookup for it names no wallet.
   writeFileSync(script, serversScript({ custom: JSON.stringify(CUSTOM_SERVERS), address: '1BitcoinEaterAddressDontSendf59kuE', others: OTHER_REQUESTS }), { mode: 0o600 });
   const lines = [];
-  const child = spawn(macosBinary(app), TAURI_ARGS, { env: { ...process.env, FW_TEST_SCRIPT: script }, stdio: ['ignore', 'pipe', 'inherit'], detached: true });
+  const child = spawn(appBinary(app), TAURI_ARGS, { env: { ...process.env, FW_TEST_SCRIPT: script }, stdio: ['ignore', 'pipe', 'inherit'], detached: true });
   try {
     await new Promise((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error('timed out; got: ' + lines.join(' | '))), 150000);

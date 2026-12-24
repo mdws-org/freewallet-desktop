@@ -20,7 +20,8 @@ body {
 }
 
 body:before {
-    background-image: url('../images/logo.png');
+    background-image: url('../images/frogwallet-logo.png');
+    background-size: 500px auto;
     background-repeat: no-repeat;
     background-position: center center;
     display: block; 

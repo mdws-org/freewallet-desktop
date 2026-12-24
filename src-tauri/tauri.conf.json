@@ -19,7 +19,7 @@
     "targets": ["app"],
     "category": "Finance",
     "copyright": "MIT",
-    "icon": ["../images/freewallet-icon-180.png", "../images/FreeWallet.icns"],
+    "icon": ["../images/frogwallet-icon.png", "../images/Frogwallet.icns"],
     "macOS": {
       "minimumSystemVersion": "11.0"
     }

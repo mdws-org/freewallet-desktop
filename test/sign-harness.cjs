@@ -11,7 +11,7 @@ const root = path.join(__dirname, '..');
 const fromTree = (file) => fs.readFileSync(path.join(root, file), 'utf8');
 
 const LIBS = ['js/buffer.min.js', 'js/bitcoinjs-lib.min.js', 'js/bitcore-lib.min.js', 'js/bitcore-message.min.js', 'js/bitcoinjs6.min.js'];
-const PAGE_FUNCTIONS = ['addressIndex', 'hostSigner', 'signDigests', 'noteSignError', 'signErrorText', 'getPrivateKey', 'isBech32',
+const PAGE_FUNCTIONS = ['addressIndex', 'hostSignTransaction', 'noteComposed', 'signTaprootEnvelope', 'estimateSignedSize', 'noteSignError', 'signErrorText', 'getPrivateKey', 'isBech32',
     'signTransaction', 'signTransactionNow', 'signTaprootEnvelopeReveal', 'signTaprootTransaction', 'signP2SHTransaction', 'signP2SHTransactionNow',
     'signMessage', 'signMessageThen'];
 
@@ -50,7 +50,7 @@ function page(opts = {}) {
         const start = app.indexOf('function ' + name + '(');
         return start === -1 ? '' : app.slice(start, app.indexOf('\n}\n', start) + 3);
     }).join('\n\n');
-    ctx.FW = { WALLET_ADDRESSES: opts.addresses || [], WALLET_KEYS: opts.keys || {}, WALLET_NETWORK: 1, SIGNED_BY: {} };
+    ctx.FW = { WALLET_ADDRESSES: opts.addresses || [], WALLET_KEYS: opts.keys || {}, WALLET_NETWORK: 1, SIGNED_BY: {}, COMPOSED: {} };
     // What the signing functions report of an address's key becoming visible: [address, why]
     ctx.exposed = [];
     ctx.utxos = {};

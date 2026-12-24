@@ -1,7 +1,10 @@
-// The page's signing functions (js/freewallet-desktop.js) under the shell: the
-// page builds, a stand-in shell signs. Expected results are what the 2.2.1
-// release signs the same transactions to (test/vectors/sign-transactions.json,
-// written by tools/make-sign-tx-vectors.cjs from the v2.2.1 tag).
+// The page's signing functions (js/freewallet-desktop.js). Under the shell the
+// page hands over the unsigned transaction with every transaction it spends
+// from and takes back what a stand-in shell returns; that the shell signs to
+// the bytes of the 2.2.1 release is tested in src-tauri/src/tx.rs against the
+// same file (test/vectors/sign-transactions.json, written by
+// tools/make-sign-tx-vectors.cjs from the v2.2.1 tag). Outside the shell the
+// page signs with its own key, to those bytes.
 const { test } = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
@@ -16,37 +19,20 @@ const B = L.bitcoinjs6.Buffer, J = L.bitcoinjs6;
 const OWN = { 0: V.roles.own_even, 1: V.roles.own_odd };
 const indexOf = (role) => (role === 'own_even' ? 0 : role === 'own_odd' ? 1 : null);
 
-// A stand-in for the shell's wallet commands, signing with the bundled
-// libraries (the Rust signer is tested against the same libraries in
-// src-tauri/src/sign.rs). Schnorr signatures use zero randomness so that a
-// whole transaction can be compared. opts.imported: {address: key index}.
+// A stand-in for the shell's wallet commands. It signs nothing: a transaction
+// request is answered with the 2.2.1 signature of the case in hand (opts.signed),
+// so a test can tell the page used the answer. opts.answer replaces a command.
 function shell(opts = {}) {
     const calls = [];
-    const keyFor = (args) => {
-        if (opts.locked) throw 'locked';
-        if (args.address && opts.imported && args.address in opts.imported) return KEYS[opts.imported[args.address]];
-        if (typeof args.index !== 'number') throw 'unknown-address';
-        return KEYS[OWN[args.index]];
-    };
     const invoke = (cmd, args) => new Promise((resolve) => {
         calls.push([cmd, JSON.parse(JSON.stringify(args))]);
-        if (opts.answer && cmd in opts.answer) return resolve(opts.answer[cmd](args, () => invoke.real(cmd, args)));
-        resolve(invoke.real(cmd, args));
+        if (opts.locked) throw 'locked';
+        if (opts.answer && cmd in opts.answer) return resolve(opts.answer[cmd](args));
+        if (cmd === 'vault_public_key') return resolve(opts.publicKey);
+        if (cmd === 'vault_sign_message') return resolve('signed by the shell: ' + args.address + ' ' + args.message);
+        if (cmd === 'vault_sign_transaction') return resolve(opts.signed);
+        throw new Error('the page asked the shell for ' + cmd);
     });
-    invoke.real = (cmd, args) => {
-        const k = keyFor(args), secret = B.from(k.key, 'hex');
-        if (cmd === 'vault_public_key') return k.public_key;
-        if (cmd === 'vault_sign_message') return 'signed by the shell: ' + k.public_key + ' ' + args.message;
-        if (cmd !== 'vault_sign') throw new Error('the page asked the shell for ' + cmd);
-        return args.digests.map((d) => {
-            const digest = B.from(d, 'hex');
-            assert.equal(digest.length, 32);
-            if (args.kind === 'ecdsa') return B.from(L.bitcoinjs.ECPair.fromPrivateKey(secret, { compressed: k.compressed }).sign(digest)).toString('hex');
-            const key = args.kind === 'taproot' ? B.from(k.taproot_key, 'hex') : secret;
-            assert.ok(args.kind === 'taproot' || args.kind === 'schnorr', 'kind ' + args.kind);
-            return B.from(J.ecc.signSchnorr(digest, key, B.alloc(32))).toString('hex');
-        });
-    };
     return { invoke, calls, opts };
 }
 
@@ -67,16 +53,18 @@ function run(p, fn, c, extra) {
 }
 function shellPage(c, opts = {}) {
     const index = indexOf(c.role);
-    const s = shell(Object.assign({ imported: index === null ? { [c.source]: c.key } : {} }, opts));
-    const p = page({ invoke: s.invoke, addresses: index === null ? [{ address: c.source, index: 0, type: 2 }].map((a) => ({ address: a.address })) : [{ address: c.source, index }] });
+    const s = shell(Object.assign({ signed: { transaction: c.signed, reveal: null }, publicKey: KEYS[c.key].public_key }, opts));
+    const p = page({ invoke: s.invoke, addresses: index === null ? [{ address: c.source }] : [{ address: c.source, index }] });
     p.utxos[c.source] = c.utxos || [];
     Object.assign(p.parents, c.parents || {});
     return { p, s };
 }
 const fnOf = (c) => (c.kind === 'p2sh' ? 'signP2SHTransaction' : 'signTransaction');
 const byKind = (kind, name) => V.cases.find((c) => c.kind === kind && (!name || c.name.includes(name)));
+const SENDS = V.cases.filter((c) => c.kind !== 'p2sh');
+const vsize = (hex) => J.Transaction.fromHex(hex).virtualSize();
 
-// Sign the reveal of an envelope case and resolve with every answer its callback got.
+// Sign the reveal of an envelope case with the page's own key and resolve with every answer its callback got.
 function reveal(p, e) {
     return new Promise((resolve) => {
         const answers = [];
@@ -90,45 +78,124 @@ function reveal(p, e) {
     });
 }
 
-test('under the shell every kind of transaction is signed to the bytes 2.2.1 signs it to, and no private key is asked for', async () => {
-    for (const c of V.cases) {
+// A compose result for an envelope case, as the API returns it, and the parents of its commit.
+function composed(e) {
+    const commit = J.Transaction.fromHex(e.env.commitHex);
+    const parents = {};
+    commit.ins.forEach((input) => { parents[B.from(input.hash).reverse().toString('hex')] = 'aa'; });
+    const r = { rawtransaction: e.env.commitHex, reveal_rawtransaction: e.env.revealHex, envelope_script: e.env.envelopeScript, reveal_control_block: e.env.controlBlock,
+        reveal_pubkey: e.env.revealPubkey, reveal_lock_scripts: [e.env.lockScript], reveal_inputs_values: [e.env.value] };
+    return { r, parents };
+}
+function envelope(p, e, r) {
+    return new Promise((resolve) => {
+        const answers = [];
+        p.args = [e.network, e.source, r];
+        p.done = (commit, signed) => {
+            answers.push({ commit, signed });
+            if (answers.length === 1) setTimeout(() => resolve({ commit, signed, answers, text: vm.runInContext('signErrorText()', p) }), 100);
+        };
+        vm.runInContext('signTaprootEnvelope(args[0], args[1], args[2], done)', p);
+    });
+}
+
+test('under the shell the page hands over the unsigned transaction with every parent, and uses the transaction it gets back', async () => {
+    for (const c of SENDS) {
         const { p, s } = shellPage(c);
-        const r = await run(p, fnOf(c), c);
+        p.FW.COMPOSED[c.unsigned] = 'send: asset=XCP, quantity=1';
+        const r = await run(p, 'signTransaction', c);
         assert.equal(r.signed, c.signed, c.name + ' / ' + c.role + ' / ' + c.network);
         assert.equal(r.answers.length, 1, 'one answer');
-        const cmds = s.calls.map((x) => x[0]);
-        assert.deepEqual([...new Set(cmds)].sort(), ['vault_public_key', 'vault_sign'], c.name);
-        for (const [cmd, args] of s.calls) {
-            assert.equal(args.testnet, c.network === 'testnet', cmd + ' network');
-            assert.equal(args.address, c.source, cmd + ' address');
-            assert.equal(args.index, indexOf(c.role), cmd + ' index');
-        }
-        const kinds = s.calls.filter((x) => x[0] === 'vault_sign').map((x) => x[1].kind).sort();
-        const inputs = J.Transaction.fromHex(c.unsigned).ins.length;
-        const asked = s.calls.filter((x) => x[0] === 'vault_sign').reduce((n, x) => n + x[1].digests.length, 0);
-        assert.equal(asked, inputs, 'one digest for each input');
-        if (c.kind !== 'taproot') assert.deepEqual(kinds, ['ecdsa']);
-        else assert.deepEqual(kinds, c.types.some((t) => t !== 'p2tr') ? ['ecdsa', 'taproot'] : ['taproot']);
+        assert.equal(s.calls.length, 1, 'one request: no public key, no digest, no private key is asked for');
+        const [cmd, args] = s.calls[0];
+        assert.equal(cmd, 'vault_sign_transaction');
+        assert.deepEqual(Object.keys(args), ['request']);
+        const q = args.request;
+        assert.deepEqual(Object.keys(q).sort(), ['address', 'envelope', 'index', 'page_says', 'parents', 'testnet', 'unsigned']);
+        assert.equal(q.unsigned, c.unsigned, 'the transaction as it was composed');
+        assert.deepEqual([q.testnet, q.address, q.index, q.envelope, q.page_says], [c.network === 'testnet', c.source, indexOf(c.role), null, 'send: asset=XCP, quantity=1']);
+        // One parent for each transaction an input spends from
+        const spent = [...new Set(J.Transaction.fromHex(c.unsigned).ins.map((i) => B.from(i.hash).reverse().toString('hex')))];
+        assert.deepEqual(q.parents.slice().sort(), spent.map((txid) => c.parents[txid]).sort(), c.name);
+        // Which address signed is remembered for the mark made at broadcast; signing alone marks nothing
+        assert.equal(JSON.stringify(p.FW.SIGNED_BY), JSON.stringify({ [c.signed]: c.source }));
+        assert.equal(p.exposed.length, 0);
+    }
+    // Nothing composed by the page: no words of the page's go along
+    const c = SENDS[0], { p, s } = shellPage(c);
+    await run(p, 'signTransaction', c);
+    assert.equal(s.calls[0][1].request.page_says, null);
+});
+
+test('under the shell the two transactions of a Taproot envelope are one request', async () => {
+    for (const e of V.envelopes) {
+        const { r, parents } = composed(e);
+        const { p, s } = shellPage(e, { signed: { transaction: e.env.commitHex, reveal: e.signed.hex } });
+        Object.assign(p.parents, parents);
+        const got = await envelope(p, e, r);
+        assert.equal(got.answers.length, 1, e.name);
+        assert.equal(got.commit, e.env.commitHex);
+        assert.deepEqual(JSON.parse(JSON.stringify(got.signed)), { hex: e.signed.hex, txid: e.signed.txid, commitTxid: e.signed.commitTxid }, e.name);
+        assert.equal(s.calls.length, 1);
+        const q = s.calls[0][1].request;
+        assert.equal(s.calls[0][0], 'vault_sign_transaction');
+        assert.equal(q.unsigned, r.rawtransaction);
+        assert.deepEqual(q.envelope, { script: r.envelope_script, reveal: r.reveal_rawtransaction });
+        assert.equal(q.parents.length, Object.keys(parents).length);
+        assert.equal(JSON.stringify(p.FW.SIGNED_BY), JSON.stringify({ [e.env.commitHex]: e.source }));
+    }
+    // Refused, or answered without a reveal: one false answer
+    const e = V.envelopes[0], { r, parents } = composed(e);
+    for (const [answer, text] of [[() => { throw 'envelope-mismatch'; }, 'Error signing transaction! The two transactions of this Taproot envelope do not match each other.'],
+        [() => { throw 'cancelled'; }, 'Error signing transaction! Signing was cancelled.'],
+        [() => ({ transaction: e.env.commitHex, reveal: null }), 'Error signing transaction! The transaction could not be prepared for signing.'],
+        [() => ({ transaction: e.env.commitHex, reveal: 'zz' }), 'Error signing transaction! The transaction could not be prepared for signing.']]) {
+        const { p } = shellPage(e, { answer: { vault_sign_transaction: answer } });
+        Object.assign(p.parents, parents);
+        const got = await envelope(p, e, r);
+        assert.deepEqual(got.answers, [{ commit: false, signed: undefined }]);
+        assert.equal(got.text, text);
+        assert.equal(Object.keys(p.FW.SIGNED_BY).length, 0);
     }
 });
 
-test('under the shell an envelope reveal is signed to the bytes 2.2.1 signs it to, with the plain key or the output key as the source needs', async () => {
-    for (const e of V.envelopes) {
-        const { p, s } = shellPage(e);
-        p.env = e.env;
-        const got = await new Promise((resolve) => {
-            p.done = (error, reveal) => resolve({ error, reveal });
-            p.args = [e.network, e.source];
-            vm.runInContext('signTaprootEnvelopeReveal(args[0], args[1], env, done)', p);
-        });
-        assert.equal(got.error, false, e.name);
-        assert.deepEqual(JSON.parse(JSON.stringify(got.reveal)), e.signed, e.name + ' / ' + e.role);
-        const signs = s.calls.filter((x) => x[0] === 'vault_sign');
-        assert.equal(signs.length, 1);
-        assert.equal(signs[0][1].kind, e.kind);
-        assert.equal(signs[0][1].digests.length, 1);
-        assert.ok(!s.calls.some((x) => x[0] === 'vault_reveal_key'));
+test('what the page asked the API to compose is kept by the transaction it got back', () => {
+    const { p } = shellPage(SENDS[0]);
+    p.o = { result: { rawtransaction: '0200aa' } };
+    p.data = { endpoint: '/v2/addresses/bc1qsource/compose/order', params: { give_asset: 'XCP', give_quantity: 1000, get_asset: 'BTC', expiration: 0, exact_fee: 500, nothing: null, list: ['a'], blank: '' } };
+    vm.runInContext('noteComposed(data, o)', p);
+    assert.equal(JSON.stringify(p.FW.COMPOSED), JSON.stringify({ '0200aa': 'order: give_asset=XCP, give_quantity=1000, get_asset=BTC, expiration=0, exact_fee=500' }));
+    // Not a compose request, or no transaction in the answer: nothing is kept
+    for (const [data, o] of [[{ endpoint: '/v2/bitcoin/transactions/abcd', params: {} }, { result: { rawtransaction: '0200bb' } }],
+        [{ endpoint: '/v2/addresses/x/compose/send', params: {} }, { error: 'no' }], [{ endpoint: '/v2/addresses/x/compose/send' }, { result: 'text' }], [{}, null]]) {
+        p.data = data; p.o = o;
+        vm.runInContext('noteComposed(data, o)', p);
     }
+    assert.deepEqual(Object.keys(p.FW.COMPOSED), ['0200aa']);
+    // The list does not grow without end
+    for (let n = 0; n < 45; n++) {
+        p.o = { result: { rawtransaction: 'tx' + n } };
+        p.data = { endpoint: '/v2/addresses/x/compose/send', params: { quantity: n } };
+        vm.runInContext('noteComposed(data, o)', p);
+    }
+    assert.ok(Object.keys(p.FW.COMPOSED).length <= 20);
+    assert.equal(p.FW.COMPOSED.tx44, 'send: quantity=44');
+});
+
+test('the size for the fee is worked out without a signature and is never under the signed size', () => {
+    const { p } = shellPage(SENDS[0]);
+    let checked = 0;
+    for (const c of SENDS) {
+        // An estimate takes every input to be of the source's kind, as the API composes them
+        if (c.types && c.types.some((t) => t !== 'p2tr')) continue;
+        p.args = [c.unsigned, c.source, KEYS[c.key].public_key.length / 2];
+        const estimate = vm.runInContext('estimateSignedSize(args[0], args[1], args[2])', p);
+        const inputs = J.Transaction.fromHex(c.unsigned).ins.length;
+        assert.ok(estimate >= vsize(c.signed), c.name + ': ' + estimate + ' is under ' + vsize(c.signed));
+        assert.ok(estimate <= vsize(c.signed) + 2 * inputs, c.name + ': ' + estimate + ' is far over ' + vsize(c.signed));
+        checked++;
+    }
+    assert.equal(checked, 16);
 });
 
 test('under the shell a message is signed by the shell, with the key of its address', async () => {
@@ -136,13 +203,14 @@ test('under the shell a message is signed by the shell, with the key of its addr
         const { p, s } = shellPage(m);
         p.args = [m.network, m.source, m.message];
         const got = await new Promise((resolve) => { p.done = (sig, why) => resolve({ sig, why }); vm.runInContext('signMessageThen(args[0], args[1], args[2], done)', p); });
-        assert.equal(got.sig, 'signed by the shell: ' + KEYS[m.key].public_key + ' ' + m.message);
+        assert.equal(got.sig, 'signed by the shell: ' + m.source + ' ' + m.message);
         assert.deepEqual(s.calls, [['vault_sign_message', { testnet: m.network === 'testnet', index: indexOf(m.role), address: m.source, message: m.message }]]);
         // A signature lets its holder recover the key, so the address is marked
         assert.equal(JSON.stringify(p.exposed), JSON.stringify([[m.source, 'signed']]));
     }
     const m = V.messages[0];
-    for (const [opts, why] of [[{ locked: true }, 'locked'], [{ answer: { vault_sign_message: () => { throw 'unknown-address'; } } }, 'unknown-address']]) {
+    for (const [opts, why] of [[{ locked: true }, 'locked'], [{ answer: { vault_sign_message: () => { throw 'unknown-address'; } } }, 'unknown-address'],
+        [{ answer: { vault_sign_message: () => { throw 'cancelled'; } } }, 'cancelled']]) {
         const { p } = shellPage(m, opts);
         p.args = [m.network, m.source, m.message];
         const got = await new Promise((resolve) => { p.done = (sig, w) => resolve({ sig, w }); vm.runInContext('signMessageThen(args[0], args[1], args[2], done)', p); });
@@ -151,122 +219,77 @@ test('under the shell a message is signed by the shell, with the key of its addr
     }
 });
 
-test('a signature the shell refuses ends the send with one false answer and a short reason', async () => {
-    const paths = [byKind('ecdsa', 'bitcore'), byKind('ecdsa', 'legacy source, segwit payee'), byKind('ecdsa', 'segwit source'), byKind('taproot', 'all three'), byKind('p2sh')];
-    const refusals = [
-        [{ locked: true }, 'Error signing transaction! The wallet is locked.'],
-        [{ answer: { vault_public_key: () => { throw 'unknown-address'; } } }, 'Error signing transaction! This wallet has no key for that address.'],
-        [{ answer: { vault_sign: () => { throw 'locked'; } } }, 'Error signing transaction! The wallet is locked.'],
-        [{ answer: { vault_sign: () => { throw 'malformed'; } } }, 'Error signing transaction! The signature was refused.'],
-    ];
-    for (const c of paths) {
-        for (const [opts, text] of refusals) {
-            const { p } = shellPage(c, opts);
-            const r = await run(p, fnOf(c), c);
-            assert.deepEqual(r.answers, [false], c.name);
-            assert.equal(r.error, text, c.name);
-        }
-    }
-    for (const e of [V.envelopes.find((x) => x.kind === 'schnorr'), V.envelopes.find((x) => x.kind === 'taproot')]) {
-        for (const [opts, text] of refusals) {
-            const { p } = shellPage(e, opts);
-            const r = await reveal(p, e);
-            assert.equal(r.answers.length, 1, e.name);
-            assert.equal(r.signed, false, e.name);
-            assert.ok(r.error, e.name);
-            assert.equal(r.text, text, e.name);
-        }
-    }
-});
-
-test('a signature that does not match the digest and key is not put in a transaction', async () => {
-    const other = KEYS[V.roles.payee];
-    const bad = {
-        'by another key': (args, real) => args.digests.map((d) => B.from(args.kind === 'ecdsa'
-            ? L.bitcoinjs.ECPair.fromPrivateKey(B.from(other.key, 'hex')).sign(B.from(d, 'hex'))
-            : J.ecc.signSchnorr(B.from(d, 'hex'), B.from(other.key, 'hex'), B.alloc(32))).toString('hex')),
-        'for another digest': (args, real) => { const made = real(); return made.length > 1 ? made.reverse() : [made[0].replace(/^../, (x) => (x === '00' ? '01' : '00'))]; },
-        'too few': (args, real) => real().slice(1),
-        'too many': (args, real) => real().concat(real()),
-        'wrong length': (args, real) => real().map((s) => s + '00'),
-        'not a list': () => 'ok',
+test('a transaction the shell does not sign ends the send with one false answer and the reason', async () => {
+    const refusals = {
+        'locked': 'The wallet is locked.',
+        'unknown-address': 'This wallet has no key for that address.',
+        'cancelled': 'Signing was cancelled.',
+        'over-limit': 'This payment is over the Auto-BTCpay limits, so it waits for you to pay it by hand.',
+        'not-a-transaction': 'The transaction could not be read.',
+        'not-your-address': 'The source address does not belong to the signing key.',
+        'input-not-yours': 'The transaction spends an output that does not belong to the signing key.',
+        'parent-mismatch': 'A transaction this one spends from could not be checked.',
+        'unknown-data': 'Frogwallet does not recognise the Counterparty data in this transaction, so it did not sign it.',
+        'unknown-output': 'The transaction has an output Frogwallet cannot explain, so it did not sign it.',
+        'fee-too-high': 'The fee is above what Frogwallet signs (0.01 BTC, or 1,000 satoshis per virtual byte).',
+        'envelope-mismatch': 'The two transactions of this Taproot envelope do not match each other.',
+        'signing': 'The signature was refused.',
+        'malformed': 'The signature was refused.',
     };
-    const paths = [byKind('ecdsa', 'bitcore'), byKind('ecdsa', 'legacy source, segwit payee'), byKind('ecdsa', 'segwit source'), byKind('taproot', 'taproot inputs'), byKind('taproot', 'all three'), byKind('p2sh')];
-    for (const c of paths) {
-        for (const [what, answer] of Object.entries(bad)) {
-            const { p } = shellPage(c, { answer: { vault_sign: answer } });
-            const r = await run(p, fnOf(c), c);
-            assert.deepEqual(r.answers, [false], c.name + ': ' + what);
-            assert.match(r.error, /^Error signing transaction! (The transaction could not be prepared for signing|The signature was refused)\.$/);
+    for (const c of [byKind('ecdsa', 'bitcore'), byKind('ecdsa', 'segwit source'), byKind('taproot', 'taproot inputs')]) {
+        for (const [word, text] of Object.entries(refusals)) {
+            const { p } = shellPage(c, { answer: { vault_sign_transaction: () => { throw word; } } });
+            const r = await run(p, 'signTransaction', c);
+            assert.deepEqual(r.answers, [false], c.name + ': ' + word);
+            assert.equal(r.error, 'Error signing transaction! ' + text, c.name);
+            assert.equal(p.FW.SIGN_REFUSAL, word);
+            assert.equal(Object.keys(p.FW.SIGNED_BY).length, 0, 'a refused signature is not remembered');
         }
-    }
-    // The plain key's signature where the output key's is needed, and the reverse
-    for (const e of V.envelopes) {
-        const { p } = shellPage(e, { answer: { vault_sign: (args) => { const k = KEYS[e.key]; return [B.from(J.ecc.signSchnorr(B.from(args.digests[0], 'hex'), B.from(args.kind === 'taproot' ? k.key : k.taproot_key, 'hex'), B.alloc(32))).toString('hex')]; } } });
-        p.env = e.env;
-        p.args = [e.network, e.source];
-        const got = await new Promise((resolve) => { p.done = (error, reveal) => resolve({ error, reveal }); vm.runInContext('signTaprootEnvelopeReveal(args[0], args[1], env, done)', p); });
-        assert.equal(got.reveal, false, e.name);
-        assert.match(String(got.error), /signature check failed/);
-    }
-    // An envelope reveal takes exactly one signature, of 64 bytes, for its own digest
-    for (const e of [V.envelopes.find((x) => x.kind === 'schnorr'), V.envelopes.find((x) => x.kind === 'taproot')]) {
-        const k = KEYS[e.key], secret = B.from(e.kind === 'taproot' ? k.taproot_key : k.key, 'hex');
-        const wrong = {
-            'for another digest': () => [B.from(J.ecc.signSchnorr(B.alloc(32, 9), secret, B.alloc(32))).toString('hex')],
-            'none': () => [],
-            'two': (args, real) => real().concat(real()),
-            'wrong length': (args, real) => real().map((s) => s + '00'),
-            'not a list': () => 'ok',
-        };
-        for (const [what, answer] of Object.entries(wrong)) {
-            const { p } = shellPage(e, { answer: { vault_sign: answer } });
-            const r = await reveal(p, e);
-            assert.equal(r.answers.length, 1, e.name + ': ' + what);
-            assert.equal(r.signed, false, e.name + ': ' + what);
-        }
-    }
-    const t = byKind('taproot', 'taproot inputs');
-    const { p } = shellPage(t, { answer: { vault_sign: (args) => args.digests.map((d) => B.from(J.ecc.signSchnorr(B.from(d, 'hex'), B.from(KEYS[t.key].key, 'hex'), B.alloc(32))).toString('hex')) } });
-    assert.deepEqual((await run(p, 'signTransaction', t)).answers, [false], 'a Taproot input signed with the untweaked key');
-});
-
-test('a public key the shell gives in the wrong form, or of another key, signs nothing', async () => {
-    for (const c of [byKind('ecdsa', 'bitcore'), byKind('ecdsa', 'segwit source'), byKind('taproot', 'taproot inputs'), byKind('p2sh')]) {
-        for (const pub of [KEYS[V.roles.payee].public_key, 'zz', '', KEYS[c.key].public_key.slice(2)]) {
-            const { p, s } = shellPage(c, { answer: { vault_public_key: () => pub } });
-            const r = await run(p, fnOf(c), c);
-            // The key of another address builds another address's transaction, which the shell's own key cannot sign
-            assert.deepEqual(r.answers, [false], c.name + ' with public key ' + pub.slice(0, 8));
+        // An answer that is not a signed transaction
+        for (const answer of [null, {}, { transaction: 5 }, 'ok']) {
+            const { p } = shellPage(c, { answer: { vault_sign_transaction: () => answer } });
+            const r = await run(p, 'signTransaction', c);
+            assert.deepEqual(r.answers, [false], c.name);
+            assert.equal(r.error, 'Error signing transaction! The transaction could not be prepared for signing.');
         }
     }
 });
 
-test('a transaction whose inputs cannot be looked up is answered with false, not left waiting', async () => {
-    const legacy = byKind('ecdsa', 'bitcore'), taproot = byKind('taproot', 'taproot inputs');
-    for (const c of [legacy, taproot]) {
-        const { p } = shellPage(c);
+test('under the shell the P2SH data encoding is not signed, and the shell is not asked', async () => {
+    for (const c of V.cases.filter((x) => x.kind === 'p2sh')) {
+        const { p, s } = shellPage(c);
+        const r = await run(p, 'signP2SHTransaction', c);
+        assert.deepEqual(r.answers, [false]);
+        assert.equal(r.error, 'Error signing transaction! Frogwallet does not sign the P2SH data encoding.');
+        assert.equal(s.calls.length, 0);
+    }
+});
+
+test('a transaction whose inputs cannot be looked up is answered with false, not left waiting, and the shell is not asked', async () => {
+    for (const c of [byKind('ecdsa', 'bitcore'), byKind('ecdsa', 'segwit source'), byKind('taproot', 'taproot inputs')]) {
+        const { p, s } = shellPage(c);
         delete p.parents[Object.keys(p.parents)[0]];
         const r = await run(p, 'signTransaction', c);
         assert.deepEqual(r.answers, [false], c.name);
         assert.equal(r.error, 'Error signing transaction! The transaction could not be prepared for signing.');
+        assert.equal(s.calls.length, 0);
     }
+    const c = SENDS[0], { p, s } = shellPage(c);
+    p.args = ['mainnet', c.source, c.destination, 'not hex'];
+    const r = await new Promise((resolve) => { p.done = resolve; vm.runInContext('signTransaction(args[0], args[1], args[2], args[3], done)', p); });
+    assert.equal(r, false);
+    assert.equal(s.calls.length, 0);
 });
 
 test('the reason for a failure does not carry over to the next signature', async () => {
     // One page: refused while the shell is locked, then signed once it is not
-    for (const c of [byKind('ecdsa', 'segwit source'), byKind('p2sh')]) {
-        const { p, s } = shellPage(c, { locked: true });
-        assert.equal((await run(p, fnOf(c), c)).error, 'Error signing transaction! The wallet is locked.');
-        assert.equal(Object.keys(p.FW.SIGNED_BY).length, 0, 'a refused signature is not remembered');
-        s.opts.locked = false;
-        const r = await run(p, fnOf(c), c);
-        assert.equal(r.signed, c.signed);
-        // signTransaction remembers which address signed, for the mark made at broadcast; signing alone marks nothing
-        if (fnOf(c) === 'signTransaction') assert.equal(JSON.stringify(p.FW.SIGNED_BY), JSON.stringify({ [c.signed]: c.source }));
-        assert.equal(p.exposed.length, 0);
-        assert.equal(r.error, 'Error signing transaction!');
-    }
+    const c = byKind('ecdsa', 'segwit source');
+    const { p, s } = shellPage(c, { locked: true });
+    assert.equal((await run(p, 'signTransaction', c)).error, 'Error signing transaction! The wallet is locked.');
+    s.opts.locked = false;
+    const r = await run(p, 'signTransaction', c);
+    assert.equal(r.signed, c.signed);
+    assert.equal(r.error, 'Error signing transaction!');
 });
 
 test('outside the shell the page signs with its own key as before and the shell is never asked', async () => {
@@ -312,14 +335,29 @@ test('outside the shell the page signs with its own key as before and the shell 
 });
 
 test('WalletHost sends the signing commands in the shape the shell takes', async () => {
-    const s = shell();
+    const s = shell({ answer: { vault_set_autopay: () => null, vault_autopay_limits: () => ({ per_payment: 1, per_day: 2, spent_today: 0 }) }, signed: { transaction: 'aa', reveal: null } });
     const p = page({ invoke: s.invoke });
     await vm.runInContext('WalletHost.publicKey(1, 0, "addr")', p);
-    await vm.runInContext('WalletHost.sign(0, 1, "addr", "taproot", ["' + '11'.repeat(32) + '"])', p);
-    await vm.runInContext('WalletHost.signMessage(true, null, "addr", 42)', p).catch(() => {});
+    p.request = { testnet: false, index: 1, address: 'addr', unsigned: '02', parents: ['01'], envelope: null, page_says: null };
+    assert.equal(JSON.stringify(await vm.runInContext('WalletHost.signTransaction(request)', p)), '{"transaction":"aa","reveal":null}');
+    await vm.runInContext('WalletHost.signMessage(true, null, "addr", 42)', p);
+    await vm.runInContext('WalletHost.setAutopay(true, "a password", 1000000, 5000000)', p);
+    assert.equal(p.WalletHost.session.autopay, true);
+    assert.equal(JSON.stringify(await vm.runInContext('WalletHost.autopayLimits()', p)), '{"per_payment":1,"per_day":2,"spent_today":0}');
+    await vm.runInContext('WalletHost.setAutopay(false)', p);
+    assert.equal(p.WalletHost.session.autopay, false);
     assert.deepEqual(s.calls, [
         ['vault_public_key', { testnet: true, index: 0, address: 'addr' }],
-        ['vault_sign', { testnet: false, index: 1, address: 'addr', kind: 'taproot', digests: ['11'.repeat(32)] }],
+        ['vault_sign_transaction', { request: { testnet: false, index: 1, address: 'addr', unsigned: '02', parents: ['01'], envelope: null, page_says: null } }],
         ['vault_sign_message', { testnet: true, index: null, address: 'addr', message: '42' }],
+        ['vault_set_autopay', { on: true, password: 'a password', perPayment: 1000000, perDay: 5000000 }],
+        ['vault_autopay_limits', {}],
+        ['vault_set_autopay', { on: false }],
     ]);
+    assert.equal(typeof p.WalletHost.sign, 'undefined', 'there is no command that signs a bare digest');
+    // Turning it on is refused: it stays off, and the page is told why
+    const refused = shell({ answer: { vault_set_autopay: () => { throw 'wrong-password'; } } });
+    const q = page({ invoke: refused.invoke });
+    await assert.rejects(vm.runInContext('WalletHost.setAutopay(true, "x", 1, 2)', q), (e) => e === 'wrong-password');
+    assert.equal(q.WalletHost.session.autopay, false);
 });

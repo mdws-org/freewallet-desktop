@@ -8,8 +8,12 @@
 //! password change, a key import or removal, or a re-key at a higher round
 //! count.
 //!
-//! Signing happens here (sign.rs): the page sends the digests of the
-//! transaction it built, or the text of a message, and gets signatures back.
+//! Signing happens here. The page sends the unsigned transaction; it is read
+//! and checked (tx.rs), the person at the screen is shown what it does in a
+//! box the shell draws (approve.rs) and presses Sign, and the signed
+//! transaction goes back. "Sign Message" shows its text the same way. A locked
+//! wallet with Auto-BTCpay on signs one thing with nobody asked: a BTCpay
+//! inside the limits set under the password (autopay.rs).
 //!
 //! `vault_reveal_seed` and `vault_reveal_key` hand a secret to the page to
 //! show in its passphrase and private key dialogs. Each call takes the wallet
@@ -17,14 +21,19 @@
 //! the open wallet was unlocked with.
 
 use std::collections::BTreeMap;
-use std::sync::Mutex;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, OnceLock};
 
 use serde::Serialize;
 use tauri::State;
 use zeroize::Zeroizing;
 
 use crate::address;
+use crate::approve::{self, Notice};
+use crate::autopay::{self, Limits};
+use crate::counterparty::Message;
 use crate::sign;
+use crate::tx;
 use crate::vault::{self, Descriptor, Keys, VaultError};
 
 struct Session {
@@ -38,8 +47,42 @@ struct Session {
     autopay: bool,
 }
 
+/// The open wallet, and the file the Auto-BTCpay limits are kept in.
 #[derive(Default)]
-pub struct Wallet(Mutex<Option<Session>>);
+pub struct Wallet(Mutex<Option<Session>>, OnceLock<PathBuf>);
+
+/// Shows a box and answers whether the person pressed Sign.
+pub type Ask<'a> = &'a dyn Fn(&Notice) -> bool;
+
+/// A transaction to sign, as the page sends it.
+#[derive(serde::Deserialize)]
+pub struct ToSign {
+    pub testnet: bool,
+    pub index: Option<u32>,
+    /// The source address.
+    pub address: String,
+    pub unsigned: String,
+    /// The transactions the inputs spend from, as hex: one for every input.
+    #[serde(default)]
+    pub parents: Vec<String>,
+    pub envelope: Option<tx::Envelope>,
+    /// The page's description, shown for a message the wallet does not decode.
+    pub page_says: Option<String>,
+}
+
+#[derive(Serialize, Debug)]
+pub struct SignedTransaction {
+    pub transaction: String,
+    pub reveal: Option<String>,
+}
+
+/// The Auto-BTCpay limits, for the page to show.
+#[derive(Serialize)]
+pub struct AutopayLimits {
+    per_payment: u64,
+    per_day: u64,
+    spent_today: u64,
+}
 
 #[derive(Serialize)]
 pub struct Account {
@@ -92,6 +135,15 @@ fn account_of(seed_hex: &str) -> Result<Account, String> {
 }
 
 impl Wallet {
+    /// Where the Auto-BTCpay limits are kept. Set once, when the app starts.
+    pub fn keep_limits_in(&self, file: PathBuf) {
+        let _ = self.1.set(file);
+    }
+
+    fn limits_file(&self) -> Option<&Path> {
+        self.1.get().map(PathBuf::as_path)
+    }
+
     fn with<T>(&self, f: impl FnOnce(&mut Option<Session>) -> Result<T, String>) -> Result<T, String> {
         let mut guard = self.0.lock().map_err(|_| "state".to_string())?;
         f(&mut guard)
@@ -112,8 +164,9 @@ impl Wallet {
             (opened.descriptor, opened.keys, None)
         };
         self.with(|session| {
-            // Auto-BTCpay stays on across an unlock of the same wallet only.
-            let autopay = session.as_ref().is_some_and(|s| s.autopay && s.seed_hex.as_str() == opened.seed_hex.as_str());
+            // Auto-BTCpay is on when this wallet's limits file says so: it
+            // stays on across an unlock and a restart, for the same wallet only.
+            let autopay = self.limits_file().and_then(|file| Limits::load(file, &autopay::file_key(&opened.seed_hex))).is_some_and(|limits| limits.on);
             *session = Some(Session {
                 descriptor,
                 keys,
@@ -220,17 +273,48 @@ impl Wallet {
         })
     }
 
-    /// Turn Auto-BTCpay on (the wallet must be unlocked) or off.
-    pub fn set_autopay(&self, on: bool) -> Result<(), String> {
+    /// Turn Auto-BTCpay on, with its two limits in satoshis: the wallet must
+    /// be unlocked and `password` must be its password. The payments already
+    /// counted in the last 24 hours stay counted.
+    pub fn enable_autopay(&self, password: &str, per_payment: u64, per_day: u64) -> Result<(), String> {
         self.with(|session| {
-            if on {
-                session.as_mut().filter(|s| s.unlocked).ok_or("locked")?.autopay = true;
-            } else if session.as_ref().is_some_and(|s| !s.unlocked) {
+            let key = autopay::file_key(&confirmed(session, password)?.seed_hex);
+            let file = self.limits_file().ok_or("limits")?;
+            let mut limits = Limits::new(per_payment, per_day).ok_or("limits")?;
+            if let Some(before) = Limits::load(file, &key) {
+                limits.signed = before.signed;
+            }
+            limits.store(file, &key).ok_or("limits")?;
+            session.as_mut().ok_or("locked")?.autopay = true;
+            Ok(())
+        })
+    }
+
+    /// Turn Auto-BTCpay off. A locked wallet then keeps no keys.
+    pub fn disable_autopay(&self) -> Result<(), String> {
+        self.with(|session| {
+            if let (Some(s), Some(file)) = (session.as_ref(), self.limits_file()) {
+                let key = autopay::file_key(&s.seed_hex);
+                if let Some(mut limits) = Limits::load(file, &key) {
+                    limits.on = false;
+                    limits.store(file, &key).ok_or("limits")?;
+                }
+            }
+            if session.as_ref().is_some_and(|s| !s.unlocked) {
                 *session = None;
             } else if let Some(s) = session.as_mut() {
                 s.autopay = false;
             }
             Ok(())
+        })
+    }
+
+    /// The limits and what the last 24 hours used of them, while Auto-BTCpay is on.
+    pub fn autopay_limits(&self, now: u64) -> Result<Option<AutopayLimits>, String> {
+        self.with(|session| {
+            let Some(s) = session.as_ref().filter(|s| s.autopay) else { return Ok(None) };
+            let limits = self.limits_file().and_then(|file| Limits::load(file, &autopay::file_key(&s.seed_hex)));
+            Ok(limits.map(|l| AutopayLimits { per_payment: l.per_payment, per_day: l.per_day, spent_today: l.spent_since(now) }))
         })
     }
 
@@ -268,51 +352,63 @@ impl Wallet {
         })
     }
 
-    /// Sign 32-byte digests (hex) with the key of one address. `kind` is
-    /// "ecdsa" (64 bytes, r then s), "schnorr" (BIP340, the key as it is) or
-    /// "taproot" (BIP340, the key tweaked for an output with no script tree).
-    /// Nothing is returned unless every digest was signed.
-    pub fn sign(&self, testnet: bool, index: Option<u32>, address: Option<&str>, kind: &str, digests: &[String]) -> Result<Vec<String>, String> {
-        if digests.len() > MAX_DIGESTS {
-            return Err("malformed".into());
-        }
-        let digests: Vec<[u8; 32]> = digests
-            .iter()
-            .map(|d| hex::decode(d).ok().and_then(|b| b.try_into().ok()).ok_or("malformed"))
-            .collect::<Result<_, _>>()?;
-        self.with(|session| {
-            let key = address_key(session, testnet, index, address)?;
-            let secret = match kind {
-                "ecdsa" | "schnorr" => key.secret.clone(),
-                "taproot" => sign::taproot_key(&key.secret, None).ok_or("malformed")?,
-                _ => return Err("malformed".into()),
-            };
-            // BIP340 keys are x-only: an address of an uncompressed key has none.
-            if kind != "ecdsa" && !key.compressed {
-                return Err("malformed".into());
+    /// Sign a transaction after reading it. Unlocked, `ask` shows what it does
+    /// and nothing is signed unless it answers yes. Locked with Auto-BTCpay
+    /// on, nobody is asked: only a BTCpay within both limits is signed, and it
+    /// is counted before the signature is made.
+    pub fn sign_transaction(&self, ask: Ask, now: u64, request: &ToSign) -> Result<SignedTransaction, String> {
+        let (key, unlocked) = self.with(|session| {
+            let key = address_key(session, request.testnet, request.index, Some(&request.address))?;
+            Ok((key, session.as_ref().is_some_and(|s| s.unlocked)))
+        })?;
+        let read = tx::read(&key, &request.address, request.testnet, &request.unsigned, &request.parents, request.envelope.as_ref())
+            .map_err(|refusal| refusal.code().to_string())?;
+        if unlocked {
+            if !ask(&approve::transaction(&read, request.page_says.as_deref())) {
+                return Err("cancelled".to_string());
             }
-            digests
-                .iter()
-                .map(|digest| {
-                    let signature = if kind == "ecdsa" {
-                        sign::ecdsa(&secret, digest)
-                    } else {
-                        let mut aux = [0u8; 32];
-                        vault::random(&mut aux).map_err(reason)?;
-                        sign::schnorr(&secret, digest, &aux)
-                    };
-                    Ok(hex::encode(signature.ok_or("malformed")?))
-                })
-                .collect()
+            // Locked while the box was open: the answer no longer counts.
+            self.with(|session| session.as_ref().filter(|s| s.unlocked).map(|_| ()).ok_or_else(|| "locked".to_string()))?;
+        } else {
+            if !matches!(read.message, Some(Message::Btcpay { .. })) || read.is_envelope() {
+                return Err("locked".to_string());
+            }
+            self.with(|session| {
+                let s = session.as_ref().filter(|s| s.autopay).ok_or("locked")?;
+                let file_key = autopay::file_key(&s.seed_hex);
+                let file = self.limits_file().ok_or("over-limit")?;
+                let mut limits = Limits::load(file, &file_key).ok_or("over-limit")?;
+                if !limits.allow(now, read.bitcoin_out()) {
+                    return Err("over-limit".to_string());
+                }
+                limits.store(file, &file_key).ok_or_else(|| "over-limit".to_string())
+            })?;
+        }
+        let signed = tx::sign(&read, &key, || {
+            let mut aux = [0u8; 32];
+            vault::random(&mut aux).ok().map(|_| aux)
         })
+        .map_err(|refusal| refusal.code().to_string())?;
+        Ok(SignedTransaction { transaction: signed.transaction, reveal: signed.reveal })
     }
 
-    /// A Bitcoin signed message (base64) for a text, by the key of one address.
-    pub fn sign_message(&self, testnet: bool, index: Option<u32>, address: Option<&str>, message: &str) -> Result<String, String> {
-        self.with(|session| {
-            let key = address_key(session, testnet, index, address)?;
-            sign::message(&key, message).ok_or_else(|| "malformed".to_string())
-        })
+    /// A Bitcoin signed message (base64) for a text, by the key of one
+    /// address, once `ask` has shown the text and been answered yes. Never
+    /// while locked.
+    pub fn sign_message(&self, ask: Ask, testnet: bool, index: Option<u32>, address: Option<&str>, message: &str) -> Result<String, String> {
+        let key = self.with(|session| {
+            session.as_ref().filter(|s| s.unlocked).ok_or("locked")?;
+            address_key(session, testnet, index, address)
+        })?;
+        let shown = address.map(str::to_string).or_else(|| {
+            let public = sign::public_key(&key)?;
+            Some(address::p2pkh(&public, testnet))
+        });
+        if !ask(&approve::message(shown.as_deref().unwrap_or_default(), message)) {
+            return Err("cancelled".to_string());
+        }
+        self.with(|session| session.as_ref().filter(|s| s.unlocked).map(|_| ()).ok_or_else(|| "locked".to_string()))?;
+        sign::message(&key, message).ok_or_else(|| "malformed".to_string())
     }
 }
 
@@ -325,9 +421,6 @@ fn confirmed<'a>(session: &'a Option<Session>, password: &str) -> Result<&'a Ses
     }
     Ok(s)
 }
-
-/// The most digests one call signs: more inputs than a standard transaction can hold.
-const MAX_DIGESTS: usize = 2500;
 
 /// The private key of one address in wallet import format, for signing here:
 /// an imported key by its address, or the key at `index` of the account.
@@ -382,9 +475,23 @@ pub fn vault_lock(wallet: State<'_, Wallet>) -> Result<(), String> {
     wallet.lock()
 }
 
+fn now() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+/// Turn Auto-BTCpay on (with the wallet password and the two limits, in
+/// satoshis) or off.
 #[tauri::command(async)]
-pub fn vault_set_autopay(wallet: State<'_, Wallet>, on: bool) -> Result<(), String> {
-    wallet.set_autopay(on)
+pub fn vault_set_autopay(wallet: State<'_, Wallet>, on: bool, password: Option<String>, per_payment: Option<u64>, per_day: Option<u64>) -> Result<(), String> {
+    if !on {
+        return wallet.disable_autopay();
+    }
+    wallet.enable_autopay(password.as_deref().unwrap_or_default(), per_payment.ok_or("limits")?, per_day.ok_or("limits")?)
+}
+
+#[tauri::command(async)]
+pub fn vault_autopay_limits(wallet: State<'_, Wallet>) -> Result<Option<AutopayLimits>, String> {
+    wallet.autopay_limits(now())
 }
 
 #[tauri::command(async)]
@@ -407,21 +514,43 @@ pub fn vault_public_key(wallet: State<'_, Wallet>, testnet: bool, index: Option<
     wallet.public_key(testnet, index, address.as_deref())
 }
 
-#[tauri::command(async)]
-pub fn vault_sign(
-    wallet: State<'_, Wallet>,
-    testnet: bool,
-    index: Option<u32>,
-    address: Option<String>,
-    kind: String,
-    digests: Vec<String>,
-) -> Result<Vec<String>, String> {
-    wallet.sign(testnet, index, address.as_deref(), &kind, &digests)
+/// The box the shell draws before it signs. Cancel is the button the Return
+/// key presses, so a key held down does not sign.
+#[cfg(not(feature = "test-hooks"))]
+fn ask_in_a_box(app: &tauri::AppHandle) -> impl Fn(&Notice) -> bool + '_ {
+    use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+    move |notice: &Notice| {
+        // The first button is the default one. It says Cancel, so the answer
+        // that means "sign" is the other one.
+        let cancelled = app
+            .dialog()
+            .message(notice.body.clone())
+            .title(notice.title.clone())
+            .kind(MessageDialogKind::Warning)
+            .buttons(MessageDialogButtons::OkCancelCustom("Cancel".to_string(), "Sign".to_string()))
+            .blocking_show();
+        !cancelled
+    }
+}
+
+/// In a test build nobody is at the screen: FW_TEST_APPROVE answers ("sign",
+/// anything else cancels), and the text of the box is reported.
+#[cfg(feature = "test-hooks")]
+fn ask_in_a_box(_app: &tauri::AppHandle) -> impl Fn(&Notice) -> bool + '_ {
+    |notice: &Notice| {
+        println!("FWTEST box {} | {}", notice.title, notice.body.replace('\n', " | "));
+        std::env::var("FW_TEST_APPROVE").is_ok_and(|answer| answer == "sign")
+    }
 }
 
 #[tauri::command(async)]
-pub fn vault_sign_message(wallet: State<'_, Wallet>, testnet: bool, index: Option<u32>, address: Option<String>, message: String) -> Result<String, String> {
-    wallet.sign_message(testnet, index, address.as_deref(), &message)
+pub fn vault_sign_transaction(app: tauri::AppHandle, wallet: State<'_, Wallet>, request: ToSign) -> Result<SignedTransaction, String> {
+    wallet.sign_transaction(&ask_in_a_box(&app), now(), &request)
+}
+
+#[tauri::command(async)]
+pub fn vault_sign_message(app: tauri::AppHandle, wallet: State<'_, Wallet>, testnet: bool, index: Option<u32>, address: Option<String>, message: String) -> Result<String, String> {
+    wallet.sign_message(&ask_in_a_box(&app), testnet, index, address.as_deref(), &message)
 }
 
 #[cfg(test)]
@@ -437,6 +566,13 @@ mod tests {
 
     fn text<'a>(v: &'a Value, field: &str) -> &'a str {
         v[field].as_str().unwrap()
+    }
+
+    /// A limits file of its own for one test.
+    fn scratch(name: &str) -> PathBuf {
+        let folder = std::env::temp_dir().join(format!("frogwallet-wallet-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        folder.join("autopay.json")
     }
 
     fn sign_vectors() -> Value {
@@ -531,14 +667,15 @@ mod tests {
         assert_eq!(wallet.reveal_key("another password 34", false, None, imported).unwrap(), key);
 
         // Locked, the right password shows nothing either, Auto-BTCpay on or off.
-        wallet.set_autopay(true).unwrap();
+        wallet.keep_limits_in(scratch("views"));
+        wallet.enable_autopay("another password 34", 1_000_000, 5_000_000).unwrap();
         wallet.lock().unwrap();
         assert_eq!(wallet.reveal_seed("another password 34").err().as_deref(), Some("locked"));
         assert_eq!(wallet.reveal_key("another password 34", false, Some(0), None).err().as_deref(), Some("locked"));
         assert_eq!(wallet.reveal_key("another password 34", false, None, imported).err().as_deref(), Some("locked"));
         assert!(wallet.public_key(false, None, imported).is_ok(), "Auto-BTCpay still signs with an imported key");
         assert!(wallet.public_key(false, Some(0), None).is_ok(), "Auto-BTCpay still signs");
-        wallet.set_autopay(false).unwrap();
+        wallet.disable_autopay().unwrap();
         assert_eq!(wallet.reveal_key("another password 34", false, Some(0), None).err().as_deref(), Some("locked"));
     }
 
@@ -568,8 +705,8 @@ mod tests {
             assert_eq!(wallet.reveal_key("a password 12", testnet, None, Some(&made.address)).unwrap(), wif, "kept without the prefix");
             assert_eq!(wallet.public_key(testnet, None, Some(&made.address)).unwrap(), text(k, "public_key"));
             // And it signs by that address, as the page's libraries sign with that key.
-            let digest = &k["digests"][0];
-            assert_eq!(wallet.sign(testnet, None, Some(&made.address), "ecdsa", &[text(digest, "digest").to_string()]).unwrap()[0], text(digest, "ecdsa"));
+            let expected = sign::message(&sign::key_of_wif(wif).unwrap(), "by this address").unwrap();
+            assert_eq!(wallet.sign_message(&|_| true, testnet, None, Some(&made.address), "by this address").unwrap(), expected);
             filed.push(made.address);
         }
         assert_eq!((filed.len(), refused), (56, 8));
@@ -643,9 +780,11 @@ mod tests {
         let v = vectors();
         let seed = text(&v["wallets"][4], "seed");
         let wallet = Wallet::default();
+        let file = scratch("locked");
+        wallet.keep_limits_in(file.clone());
         assert_eq!(wallet.reveal_seed("a password 12").err().as_deref(), Some("locked"));
         assert_eq!(wallet.set_password("a password 12", "x", "{}").err().as_deref(), Some("locked"));
-        assert_eq!(wallet.set_autopay(true).err().as_deref(), Some("locked"));
+        assert_eq!(wallet.enable_autopay("a password 12", 1_000_000, 5_000_000).err().as_deref(), Some("locked"));
 
         wallet.create("a password 12", seed, None).unwrap();
         wallet.lock().unwrap();
@@ -655,10 +794,20 @@ mod tests {
         assert_eq!(wallet.public_key(false, Some(0), None).err().as_deref(), Some("locked"));
         assert_eq!(wallet.import_key(text(&sign_vectors()["keys"][0], "wif_mainnet"), false).err().as_deref(), Some("locked"));
         assert_eq!(wallet.remove_key("a").err().as_deref(), Some("locked"));
+        assert_eq!(wallet.enable_autopay("a password 12", 1_000_000, 5_000_000).err().as_deref(), Some("locked"));
 
-        // Auto-BTCpay: keys for signing stay after a lock, the seed does not come out.
+        // Turning Auto-BTCpay on takes the password and two limits that make sense.
         let record = wallet.create("a password 12", seed, None).unwrap().record.unwrap();
-        wallet.set_autopay(true).unwrap();
+        assert_eq!(wallet.enable_autopay("not the password", 1_000_000, 5_000_000).err().as_deref(), Some("wrong-password"));
+        assert_eq!(wallet.enable_autopay("a password 12", 0, 5_000_000).err().as_deref(), Some("limits"));
+        assert_eq!(wallet.enable_autopay("a password 12", 5_000_001, 5_000_000).err().as_deref(), Some("limits"));
+        assert!(!wallet.status().unwrap().autopay && !file.exists());
+        assert!(wallet.autopay_limits(0).unwrap().is_none());
+
+        // On: keys for signing stay after a lock, the seed does not come out.
+        wallet.enable_autopay("a password 12", 1_000_000, 5_000_000).unwrap();
+        let limits = wallet.autopay_limits(1_800_000_000).unwrap().unwrap();
+        assert_eq!((limits.per_payment, limits.per_day, limits.spent_today), (1_000_000, 5_000_000, 0));
         wallet.lock().unwrap();
         let status = wallet.status().unwrap();
         assert!(!status.unlocked && status.autopay);
@@ -668,122 +817,200 @@ mod tests {
         assert_eq!(wallet.remove_key("a").err().as_deref(), Some("locked"));
         assert_eq!(wallet.reveal_seed("a password 12").err().as_deref(), Some("locked"));
         assert_eq!(wallet.set_password("a password 12", "x", &record).err().as_deref(), Some("locked"));
+        assert_eq!(wallet.enable_autopay("a password 12", 9_000_000, 9_000_000).err().as_deref(), Some("locked"), "the limits do not change while locked");
 
         // Unlocking again keeps Auto-BTCpay on; turning it off while locked drops the keys.
         assert!(wallet.open("a password 12", &record).unwrap().autopay);
         assert!(wallet.status().unwrap().autopay);
         wallet.lock().unwrap();
-        wallet.set_autopay(false).unwrap();
+        wallet.disable_autopay().unwrap();
         assert_eq!(wallet.public_key(false, Some(0), None).err().as_deref(), Some("locked"));
         assert!(!wallet.status().unwrap().autopay);
+        assert!(!wallet.open("a password 12", &record).unwrap().autopay, "off stays off at the next unlock");
 
-        // Auto-BTCpay does not carry over to a different wallet.
-        wallet.open("a password 12", &record).unwrap();
-        wallet.set_autopay(true).unwrap();
-        wallet.lock().unwrap();
+        // On again, it is on after the app starts again: the next unlock of
+        // this wallet finds it in the limits file. Another wallet does not.
+        wallet.enable_autopay("a password 12", 1_000_000, 5_000_000).unwrap();
+        let restarted = Wallet::default();
+        restarted.keep_limits_in(file.clone());
+        assert!(!restarted.status().unwrap().autopay, "nothing is kept before the first unlock");
+        assert!(restarted.open("a password 12", &record).unwrap().autopay);
+        restarted.lock().unwrap();
+        assert!(restarted.public_key(false, Some(0), None).is_ok());
         let other = Wallet::default().create("a password 12", text(&v["wallets"][5], "seed"), None).unwrap().record.unwrap();
         assert!(!wallet.open("a password 12", &other).unwrap().autopay);
         assert!(!wallet.status().unwrap().autopay);
+        wallet.lock().unwrap();
+        assert_eq!(wallet.public_key(false, Some(0), None).err().as_deref(), Some("locked"));
+        // Without a place for the limits, it cannot be turned on.
+        let nowhere = Wallet::default();
+        nowhere.create("a password 12", seed, None).unwrap();
+        assert_eq!(nowhere.enable_autopay("a password 12", 1_000_000, 5_000_000).err().as_deref(), Some("limits"));
+    }
+
+    /// A wallet, the key of its first address, that key's Segwit address and its script.
+    fn signing_wallet(name: &str) -> (Wallet, sign::Key, String, String, PathBuf) {
+        let v = vectors();
+        let w = &v["wallets"][0];
+        let wallet = Wallet::default();
+        let file = scratch(name);
+        wallet.keep_limits_in(file.clone());
+        wallet.create("a password 12", text(w, "seed"), None).unwrap();
+        let key = sign::key_of_wif(text(&w["children"][0], "wif_mainnet")).unwrap();
+        let (address, script) = tx::tests::own_segwit(&key);
+        (wallet, key, address, script, file)
+    }
+
+    fn request(address: &str, unsigned: String, parents: Vec<String>) -> ToSign {
+        ToSign { testnet: false, index: Some(0), address: address.to_string(), unsigned, parents, envelope: None, page_says: None }
+    }
+
+    /// A BTCpay that pays `pay` satoshis with a fee of 10,000.
+    fn btcpay(key: &sign::Key, address: &str, script: &str, pay: u64) -> ToSign {
+        let message = [&[11u8][..], &[0xaa; 32], &[0xbb; 32]].concat();
+        let outputs = vec![tx::tests::out(pay, tx::tests::STRANGER), tx::tests::data_output(key, &message), tx::tests::out(1_000_000 - pay - 10_000, script)];
+        let (unsigned, parents) = tx::tests::spending(key, outputs);
+        request(address, unsigned, parents)
     }
 
     #[test]
-    fn signs_with_the_key_of_an_address_and_never_while_locked() {
-        use k256::ecdsa::{Signature as EcdsaSignature, VerifyingKey as EcdsaKey};
-        use k256::schnorr::{signature::hazmat::PrehashVerifier, Signature, VerifyingKey};
-        let v = vectors();
-        let w = &v["wallets"][0];
-        let seed = text(w, "seed");
-        let signs: Value = serde_json::from_str(include_str!("../tests/data/sign-vectors.json")).unwrap();
-        let digest = signs["keys"][0]["digests"][0]["digest"].as_str().unwrap().to_string();
-        let digests = vec![digest.clone(), "11".repeat(32)];
-        let raw = |hex_text: &str| -> [u8; 32] { hex::decode(hex_text).unwrap().try_into().unwrap() };
-
-        let wallet = Wallet::default();
-        assert_eq!(wallet.sign(false, Some(0), None, "ecdsa", &digests).err().as_deref(), Some("locked"));
-        assert_eq!(wallet.public_key(false, Some(0), None).err().as_deref(), Some("locked"));
-        assert_eq!(wallet.sign_message(false, Some(0), None, "m").err().as_deref(), Some("locked"));
-
-        wallet.create("a password 12", seed, None).unwrap();
-        for child in w["children"].as_array().unwrap() {
-            let index = Some(child["index"].as_u64().unwrap() as u32);
-            let secret = raw(text(child, "key"));
-            // The same key on either network: each signature verifies under
-            // the address's public key, has a low s, and is made again the same.
-            let public = EcdsaKey::from_sec1_bytes(&hex::decode(text(child, "pubkey")).unwrap()).unwrap();
-            for testnet in [false, true] {
-                assert_eq!(wallet.public_key(testnet, index, None).unwrap(), text(child, "pubkey"));
-                let made = wallet.sign(testnet, index, None, "ecdsa", &digests).unwrap();
-                assert_eq!(made.len(), 2);
-                assert_eq!(made, wallet.sign(!testnet, index, None, "ecdsa", &digests).unwrap());
-                for (m, d) in made.iter().zip(&digests) {
-                    let signature = EcdsaSignature::from_slice(&hex::decode(m).unwrap()).unwrap();
-                    assert!(public.verify_prehash(&raw(d), &signature).is_ok());
-                    assert!(signature.normalize_s().is_none());
-                }
+    fn a_transaction_is_signed_only_after_the_box_is_answered_yes() {
+        use std::cell::RefCell;
+        let (wallet, key, address, script, _) = signing_wallet("box");
+        let (unsigned, parents) = tx::tests::spending(&key, vec![tx::tests::out(50_000, tx::tests::STRANGER), tx::tests::out(949_000, &script)]);
+        let payment = request(&address, unsigned.clone(), parents.clone());
+        let shown: RefCell<Vec<Notice>> = RefCell::new(Vec::new());
+        let answer = |yes: bool| {
+            let shown = &shown;
+            move |notice: &Notice| {
+                shown.borrow_mut().push(notice.clone());
+                yes
             }
-            // Schnorr signatures use fresh randomness, so they are verified:
-            // the plain key's under its own x-only key, the Taproot one under
-            // the output key.
-            let plain = VerifyingKey::from_bytes(&hex::decode(&text(child, "pubkey")[2..]).unwrap()).unwrap();
-            let tweaked = sign::taproot_key(&secret, None).unwrap();
-            let output = *k256::schnorr::SigningKey::from_bytes(tweaked.as_slice()).unwrap().verifying_key();
-            for (kind, key) in [("schnorr", plain), ("taproot", output)] {
-                let first = wallet.sign(false, index, None, kind, &digests).unwrap();
-                let second = wallet.sign(false, index, None, kind, &digests).unwrap();
-                assert_ne!(first, second, "{kind} signatures use fresh randomness");
-                for (m, d) in first.iter().zip(&digests) {
-                    let signature = Signature::try_from(hex::decode(m).unwrap().as_slice()).unwrap();
-                    assert!(key.verify_prehash(&raw(d), &signature).is_ok(), "{kind} verifies");
-                }
-                let other = if kind == "schnorr" { output } else { plain };
-                let signature = Signature::try_from(hex::decode(&first[0]).unwrap().as_slice()).unwrap();
-                assert!(other.verify_prehash(&raw(&digests[0]), &signature).is_err(), "{kind} is not the other kind");
+        };
+
+        // No: nothing is signed. The box said what the transaction does.
+        assert_eq!(wallet.sign_transaction(&answer(false), 0, &payment).err().as_deref(), Some("cancelled"));
+        let expected = format!(
+            "From: {address}\nBitcoin payment, with no Counterparty data.\n\nBitcoin out: 0.00050000 BTC to bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4\nFee: 0.00001000 BTC\nChange: 0.00949000 BTC back to your address"
+        );
+        assert_eq!(*shown.borrow(), vec![Notice { title: "Sign this transaction?".to_string(), body: expected }]);
+
+        // Yes: the transaction that was shown, signed by the key of the address.
+        let signed = wallet.sign_transaction(&answer(true), 0, &payment).unwrap();
+        let read = tx::read(&key, &address, false, &unsigned, &parents, None).unwrap();
+        assert_eq!(signed.transaction, tx::sign(&read, &key, || Some([7; 32])).unwrap().transaction);
+        assert_eq!(signed.reveal, None);
+        assert_eq!(shown.borrow().len(), 2);
+
+        // A transaction that is refused is refused before anyone is asked.
+        let unknown = tx::tests::spending(&key, vec![tx::tests::data_output(&key, &[99, 1, 2, 3]), tx::tests::out(999_000, &script)]);
+        assert_eq!(wallet.sign_transaction(&answer(true), 0, &request(&address, unknown.0, unknown.1)).err().as_deref(), Some("unknown-data"));
+        assert_eq!(wallet.sign_transaction(&answer(true), 0, &request(&address, unsigned.clone(), Vec::new())).err().as_deref(), Some("parent-mismatch"));
+        let mut elsewhere = request(&address, unsigned.clone(), parents.clone());
+        elsewhere.index = Some(1);
+        assert_eq!(wallet.sign_transaction(&answer(true), 0, &elsewhere).err().as_deref(), Some("not-your-address"));
+        assert_eq!(shown.borrow().len(), 2);
+
+        // Locked while the box was open: the yes does not count.
+        let locks = |_: &Notice| {
+            wallet.lock().unwrap();
+            true
+        };
+        assert_eq!(wallet.sign_transaction(&locks, 0, &payment).err().as_deref(), Some("locked"));
+        // Locked: nobody is asked and nothing is signed.
+        assert_eq!(wallet.sign_transaction(&answer(true), 0, &payment).err().as_deref(), Some("locked"));
+        assert_eq!(wallet.sign_message(&answer(true), false, Some(0), None, "m").err().as_deref(), Some("locked"));
+        assert_eq!(shown.borrow().len(), 2);
+    }
+
+    #[test]
+    fn a_message_is_signed_only_after_its_text_is_shown_and_answered_yes() {
+        use std::cell::RefCell;
+        let (wallet, key, _, _, _) = signing_wallet("message");
+        let legacy = text(&vectors()["wallets"][0]["children"][0], "address_mainnet").to_string();
+        let shown: RefCell<Vec<Notice>> = RefCell::new(Vec::new());
+        let answer = |yes: bool| {
+            let shown = &shown;
+            move |notice: &Notice| {
+                shown.borrow_mut().push(notice.clone());
+                yes
             }
-        }
-
-        // Refusals: an unknown kind, a digest that is not 32 bytes, too many
-        // digests, an address the wallet has no key for. One bad digest in a
-        // list means no signature at all.
-        assert_eq!(wallet.sign(false, Some(0), None, "ecdsa-der", &digests).err().as_deref(), Some("malformed"));
-        assert_eq!(wallet.sign(false, Some(0), None, "ecdsa", &[digest.clone(), "11".repeat(31)]).err().as_deref(), Some("malformed"));
-        assert_eq!(wallet.sign(false, Some(0), None, "ecdsa", &["zz".repeat(32)]).err().as_deref(), Some("malformed"));
-        assert_eq!(wallet.sign(false, Some(0), None, "ecdsa", &vec![digest.clone(); 2501]).err().as_deref(), Some("malformed"));
-        assert_eq!(wallet.sign(false, Some(0), None, "ecdsa", &vec![digest.clone(); 2500]).unwrap().len(), 2500);
-        assert_eq!(wallet.sign(false, None, Some("1NotInThisWallet"), "ecdsa", &digests).err().as_deref(), Some("unknown-address"));
-        assert_eq!(wallet.public_key(false, None, None).err().as_deref(), Some("unknown-address"));
-        assert_eq!(wallet.sign(false, Some(0x8000_0000), None, "ecdsa", &digests).err().as_deref(), Some("malformed"));
-        assert!(wallet.sign(false, Some(0), None, "ecdsa", &[]).unwrap().is_empty());
-
-        // An imported key signs by its address, in the key form its address
-        // has; an uncompressed one makes no Schnorr signature.
-        for k in signs["keys"].as_array().unwrap().iter().filter(|k| k["odd_y"].as_bool().unwrap()).take(1).chain(signs["keys"].as_array().unwrap().iter().filter(|k| !k["compressed"].as_bool().unwrap())) {
-            let address = k["address_mainnet"].as_str().unwrap();
-            assert_eq!(wallet.import_key(k["wif_mainnet"].as_str().unwrap(), false).unwrap().address, address);
-            assert_eq!(wallet.public_key(false, Some(0), Some(address)).unwrap(), k["public_key"].as_str().unwrap());
-            let made = wallet.sign(false, None, Some(address), "ecdsa", &[digest.clone()]).unwrap();
-            assert_eq!(made[0], k["digests"][0]["ecdsa"].as_str().unwrap());
-            let compressed = k["compressed"].as_bool().unwrap();
-            assert_eq!(wallet.sign(false, None, Some(address), "taproot", &[digest.clone()]).is_ok(), compressed);
-            assert_eq!(wallet.sign(false, None, Some(address), "schnorr", &[digest.clone()]).is_ok(), compressed);
-            let message = wallet.sign_message(false, None, Some(address), "FreeWallet app check").unwrap();
-            let header = base64::Engine::decode(&base64::engine::general_purpose::STANDARD, &message).unwrap()[0];
-            assert_eq!(header >= 31, compressed);
-        }
-
-        // Locked: nothing. Locked with Auto-BTCpay on: signatures, as the
-        // payments it makes need them.
-        let before = wallet.sign(false, Some(1), None, "ecdsa", &digests).unwrap();
+        };
+        assert_eq!(wallet.sign_message(&answer(false), false, Some(0), Some(&legacy), "I agree to nothing").err().as_deref(), Some("cancelled"));
+        assert_eq!(wallet.sign_message(&answer(true), false, Some(0), Some(&legacy), "I agree to nothing").unwrap(), sign::message(&key, "I agree to nothing").unwrap());
+        assert_eq!(shown.borrow().len(), 2);
+        assert_eq!(shown.borrow()[0], approve::message(&legacy, "I agree to nothing"));
+        // With no address given, the box names the legacy address of the key.
+        wallet.sign_message(&answer(true), false, Some(0), None, "m").unwrap();
+        assert!(shown.borrow()[2].body.starts_with(&format!("With: {legacy}\n")));
+        assert_eq!(wallet.sign_message(&answer(true), false, None, Some("1NotInThisWallet"), "m").err().as_deref(), Some("unknown-address"));
+        // Locked with Auto-BTCpay on, a message is still not signed.
+        wallet.enable_autopay("a password 12", 100_000, 250_000).unwrap();
         wallet.lock().unwrap();
-        assert_eq!(wallet.sign(false, Some(1), None, "ecdsa", &digests).err().as_deref(), Some("locked"));
-        assert_eq!(wallet.sign(false, Some(1), None, "taproot", &digests).err().as_deref(), Some("locked"));
-        assert_eq!(wallet.public_key(false, Some(1), None).err().as_deref(), Some("locked"));
-        assert_eq!(wallet.sign_message(false, Some(1), None, "m").err().as_deref(), Some("locked"));
-        wallet.create("a password 12", seed, None).unwrap();
-        wallet.set_autopay(true).unwrap();
+        assert_eq!(wallet.sign_message(&answer(true), false, Some(0), Some(&legacy), "m").err().as_deref(), Some("locked"));
+        assert_eq!(shown.borrow().len(), 3);
+    }
+
+    #[test]
+    fn locked_with_auto_btcpay_on_only_a_btcpay_inside_the_limits_is_signed() {
+        let (wallet, key, address, script, file) = signing_wallet("autopay");
+        let nobody = |_: &Notice| -> bool { panic!("nobody is asked while the wallet is locked") };
+        let now = 1_800_000_000;
+        wallet.enable_autopay("a password 12", 100_000, 250_000).unwrap();
         wallet.lock().unwrap();
-        assert_eq!(wallet.sign(false, Some(1), None, "ecdsa", &digests).unwrap(), before);
-        wallet.set_autopay(false).unwrap();
-        assert_eq!(wallet.sign(false, Some(1), None, "ecdsa", &digests).err().as_deref(), Some("locked"));
+
+        // Not a BTCpay: a payment, another Counterparty message, an envelope.
+        let (unsigned, parents) = tx::tests::spending(&key, vec![tx::tests::out(50_000, tx::tests::STRANGER), tx::tests::out(949_000, &script)]);
+        assert_eq!(wallet.sign_transaction(&nobody, now, &request(&address, unsigned, parents)).err().as_deref(), Some("locked"));
+        let broadcast = tx::tests::spending(&key, vec![tx::tests::data_output(&key, &[30, 1, 2, 3]), tx::tests::out(999_000, &script)]);
+        assert_eq!(wallet.sign_transaction(&nobody, now, &request(&address, broadcast.0, broadcast.1)).err().as_deref(), Some("locked"));
+
+        // A BTCpay counts as its payment plus its fee. 90,000 + 10,000 is at
+        // the limit for one payment; one satoshi more is over it.
+        assert_eq!(wallet.sign_transaction(&nobody, now, &btcpay(&key, &address, &script, 90_001)).err().as_deref(), Some("over-limit"));
+        let first = wallet.sign_transaction(&nobody, now, &btcpay(&key, &address, &script, 90_000)).unwrap();
+        let paid = btcpay(&key, &address, &script, 90_000);
+        let read = tx::read(&key, &address, false, &paid.unsigned, &paid.parents, None).unwrap();
+        assert_eq!(first.transaction, tx::sign(&read, &key, || Some([7; 32])).unwrap().transaction);
+        // The second fits in the 24 hours; the third would pass 250,000.
+        wallet.sign_transaction(&nobody, now + 60, &btcpay(&key, &address, &script, 90_000)).unwrap();
+        assert_eq!(wallet.sign_transaction(&nobody, now + 120, &btcpay(&key, &address, &script, 40_001)).err().as_deref(), Some("over-limit"));
+        wallet.sign_transaction(&nobody, now + 120, &btcpay(&key, &address, &script, 40_000)).unwrap();
+        assert_eq!(wallet.sign_transaction(&nobody, now + 180, &btcpay(&key, &address, &script, 1_000)).err().as_deref(), Some("over-limit"));
+        // A refused payment was not counted, and a transaction that is refused
+        // for what it is does not count either.
+        assert_eq!(wallet.autopay_limits(now + 180).unwrap().unwrap().spent_today, 250_000);
+        // 24 hours after the first payment there is room again.
+        wallet.sign_transaction(&nobody, now + autopay::DAY, &btcpay(&key, &address, &script, 90_000)).unwrap();
+
+        // What was paid is still counted after the app starts again.
+        let record = {
+            let fresh = Wallet::default();
+            fresh.create("a password 12", text(&vectors()["wallets"][0], "seed"), None).unwrap().record.unwrap()
+        };
+        let restarted = Wallet::default();
+        restarted.keep_limits_in(file.clone());
+        restarted.open("a password 12", &record).unwrap();
+        restarted.lock().unwrap();
+        assert_eq!(restarted.sign_transaction(&nobody, now + autopay::DAY + 1, &btcpay(&key, &address, &script, 90_000)).err().as_deref(), Some("over-limit"));
+
+        // New limits under the password keep what was already paid.
+        wallet.open("a password 12", &record).unwrap();
+        wallet.enable_autopay("a password 12", 100_000, 1_000_000).unwrap();
+        assert_eq!(wallet.autopay_limits(now + autopay::DAY + 1).unwrap().unwrap().spent_today, 250_000);
+        wallet.lock().unwrap();
+        wallet.sign_transaction(&nobody, now + autopay::DAY + 1, &btcpay(&key, &address, &script, 90_000)).unwrap();
+
+        // A limits file that was edited, or is gone, allows nothing.
+        let text_of_file = std::fs::read_to_string(&file).unwrap();
+        std::fs::write(&file, text_of_file.replace("\"per_day\":1000000", "\"per_day\":9000000")).unwrap();
+        assert_ne!(std::fs::read_to_string(&file).unwrap(), text_of_file);
+        assert_eq!(wallet.sign_transaction(&nobody, now + autopay::DAY + 2, &btcpay(&key, &address, &script, 1_000)).err().as_deref(), Some("over-limit"));
+        std::fs::remove_file(&file).unwrap();
+        assert_eq!(wallet.sign_transaction(&nobody, now + autopay::DAY + 2, &btcpay(&key, &address, &script, 1_000)).err().as_deref(), Some("over-limit"));
+        // Off: locked means locked.
+        wallet.disable_autopay().unwrap();
+        assert_eq!(wallet.sign_transaction(&nobody, now + autopay::DAY + 2, &btcpay(&key, &address, &script, 1_000)).err().as_deref(), Some("locked"));
     }
 
     // Writes the records test/wallet-host-records.test.cjs opens with

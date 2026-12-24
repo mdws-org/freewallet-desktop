@@ -143,17 +143,20 @@ test('nothing the shell showed stays in the host afterwards', async () => {
     for (const name of ['withKey', 'key', 'withSeed', 'seed']) assert.equal(name in H, false, name);
 });
 
-test('Auto-BTCpay is mirrored, and put back when the shell refuses to turn it on', async () => {
+test('Auto-BTCpay is turned on with the password and the two limits, and stays off when the shell refuses', async () => {
     const ok = load(() => Promise.resolve(null));
-    await ok.H.setAutopay(true);
-    assert.deepEqual(ok.calls, [['vault_set_autopay', { on: true }]]);
+    await ok.H.setAutopay(true, 'a password 12', 1000000, 5000000);
+    assert.deepEqual(ok.calls, [['vault_set_autopay', { on: true, password: 'a password 12', perPayment: 1000000, perDay: 5000000 }]]);
     assert.equal(ok.H.session.autopay, true);
     await ok.H.setAutopay(false);
+    assert.deepEqual(ok.calls[1], ['vault_set_autopay', { on: false }]);
     assert.equal(ok.H.session.autopay, false);
 
-    const refused = load(() => Promise.reject('locked'));
-    await refused.H.setAutopay(true);
-    assert.equal(refused.H.session.autopay, false);
+    for (const why of ['locked', 'wrong-password', 'limits']) {
+        const refused = load(() => Promise.reject(why));
+        await assert.rejects(refused.H.setAutopay(true, 'x', 1, 2), (e) => e === why);
+        assert.equal(refused.H.session.autopay, false);
+    }
 });
 
 test('at page start the wallet is locked and the shell is asked whether Auto-BTCpay is on', async () => {

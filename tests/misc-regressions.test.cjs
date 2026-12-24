@@ -160,6 +160,9 @@ test('hardware fee estimates use unsigned size without opening the signer', () =
         generateTransaction(callback) { callback({ result: 'unsigned' }); },
         getRawTransaction() { return '00'; },
         isHardwareWallet() { return hardwareSource; },
+        WalletHost: { active: false, publicKey() { return { then(ok) { ok('04' + '00'.repeat(64)); } }; } },
+        addressIndex() { return 0; },
+        estimateSignedSize(hex, source, keyBytes) { return 100 + keyBytes; },
         signTransaction(network, source, destination, rawtx, callback) {
             signCalls++;
             callback('signed');
@@ -190,7 +193,15 @@ test('hardware fee estimates use unsigned size without opening the signer', () =
     assert.equal(signCalls, 1);
     assert.equal(values['#tx-size'], 190);
     assert.equal(sandbox.FW.IGNORE_SUBMIT, false);
+
+    // Under the shell a signature would put a question on the screen, so the
+    // size comes from the unsigned transaction and the form of the public key
+    sandbox.WalletHost.active = true;
+    update(20);
+    assert.equal(signCalls, 1, 'no signature is asked for');
+    assert.equal(values['#tx-size'], 100 + 65 + 20);
     assert.deepEqual(classes, [
+        ['#btn-submit', 'disabled'],
         ['#btn-submit', 'disabled'],
         ['#btn-submit', 'disabled']
     ]);

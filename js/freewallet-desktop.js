@@ -68,6 +68,7 @@ FW.WALLET_HISTORY  = JSON.parse(ls.getItem('walletHistory'))  || [];
 // Addresses whose public key is known to be visible, and why (js/key-exposure.js)
 FW.KEY_EXPOSURE = KeyExposure.parse(ls.getItem('walletExposure'));
 FW.SIGNED_BY    = {}; // Signed transaction hex / the address that signed it, until it is broadcast
+FW.COMPOSED     = {}; // Unsigned transaction hex / what the page asked the API to compose
 FW.BALANCE_PRELOAD_STARTED = {};
 
 // Define default server info
@@ -594,73 +595,98 @@ function addressIndex( address ){
     return index;
 }
 
-// The key of an address as the shell holds it. Resolves to its public key
-// (33 bytes, or 65 for an imported key whose address is of that form) and
-// sign(kind, digests), which resolves to one 64-byte signature for each
-// 32-byte digest, in order (kinds: see WalletHost.sign). An ECDSA signature
-// is checked against the digest and the key before it is handed on; the
-// Taproot code checks the other kinds where it places them.
-function hostSigner( network, address ){
-    var testnet = (network=='testnet'),
-        index   = addressIndex(address),
-        B       = bitcoinjs6.Buffer;
-    return WalletHost.publicKey(testnet, index, address).then(function(hex){
-        var publicKey = buffer.Buffer.from(hex, 'hex');
-        if(publicKey.length!==33 && publicKey.length!==65)
-            throw new Error('The public key is not 33 or 65 bytes');
-        return {
-            publicKey: publicKey,
-            sign: function(kind, digests){
-                var list = digests.map(function(d){ return buffer.Buffer.from(d).toString('hex'); });
-                if(!list.length)
-                    return Promise.resolve([]);
-                return WalletHost.sign(testnet, index, address, kind, list).then(function(made){
-                    if(!made || made.length!==list.length)
-                        throw new Error('Signing needs one signature for every digest');
-                    return made.map(function(text, i){
-                        var sig = buffer.Buffer.from(text, 'hex');
-                        if(sig.length!==64 || (kind=='ecdsa' && !bitcoinjs6.ecc.verify(B.from(list[i], 'hex'), B.from(publicKey), B.from(sig))))
-                            throw new Error('Signature check failed');
-                        return sig;
-                    });
-                });
-            }
-        };
+// Sign a transaction with the key the shell holds for source. The shell is
+// sent the unsigned transaction and every transaction it spends from; it reads
+// them, shows what the transaction does in a box of its own, and signs when
+// the person there agrees. envelope ({script, reveal}) is given for the commit
+// of a Taproot envelope. Resolves to {transaction, reveal} (signed, hex).
+function hostSignTransaction( network, source, unsignedTx, envelope ){
+    return new Promise(function(resolve, reject){
+        var txids   = FWTaproot.inputTxids(unsignedTx),
+            parents = [],
+            left    = txids.length,
+            missing = function(){ reject(new Error('Could not load a transaction this one spends from')); },
+            timer   = setTimeout(missing, 60000);
+        if(!left)
+            throw new Error('Transaction has no inputs');
+        txids.forEach(function(txid){
+            getTx(network, txid, function(info){
+                if(!info || !info.hex){
+                    clearTimeout(timer);
+                    missing();
+                    return;
+                }
+                parents.push(info.hex);
+                left--;
+                if(left==0){
+                    clearTimeout(timer);
+                    resolve(parents);
+                }
+            });
+        });
+    }).then(function(parents){
+        return WalletHost.signTransaction({
+            testnet:   (network=='testnet'),
+            index:     addressIndex(source),
+            address:   source,
+            unsigned:  unsignedTx,
+            parents:   parents,
+            envelope:  envelope || null,
+            page_says: FW.COMPOSED[unsignedTx] || null
+        });
+    }).then(function(made){
+        if(!made || typeof made.transaction !== 'string' || (envelope && typeof made.reveal !== 'string'))
+            throw new Error('The shell returned no transaction');
+        return made;
     });
 }
 
-// Signatures from a signer (see hostSigner) for a list of {kind, digest}, in the order of the list
-function signDigests( signer, list ){
-    var kinds = [];
-    list.forEach(function(d){
-        if(kinds.indexOf(d.kind)==-1)
-            kinds.push(d.kind);
+// Remember what the page asked the API to compose, by the unsigned transaction
+// it got back. For a Counterparty message the shell names but does not decode,
+// its box shows this text, marked as not checked.
+function noteComposed( data, o ){
+    var at = (data && typeof data.endpoint === 'string') ? data.endpoint.indexOf('/compose/') : -1,
+        tx = (o && o.result) ? o.result.rawtransaction : false;
+    if(at==-1 || typeof tx !== 'string')
+        return;
+    var params = data.params || {},
+        parts  = [];
+    Object.keys(params).forEach(function(name){
+        var value = params[name];
+        if(value!==null && typeof value !== 'object' && value!=='')
+            parts.push(name + '=' + value);
     });
-    return Promise.all(kinds.map(function(kind){
-        return signer.sign(kind, list.filter(function(d){ return d.kind==kind; }).map(function(d){ return d.digest; }));
-    })).then(function(groups){
-        var next = kinds.map(function(){ return 0; });
-        return list.map(function(d){
-            var k = kinds.indexOf(d.kind);
-            return groups[k][next[k]++];
-        });
-    });
+    if(Object.keys(FW.COMPOSED).length >= 20)
+        FW.COMPOSED = {};
+    FW.COMPOSED[tx] = data.endpoint.substr(at + 9) + ': ' + parts.join(', ');
 }
 
 // Keep why a signature was not made, in a few plain words, for signErrorText.
 // The shell refuses with a word; anything else failed in the page.
 function noteSignError( e ){
-    if(e=='locked')
-        FW.SIGN_ERROR = 'The wallet is locked.';
-    else if(e=='unknown-address')
-        FW.SIGN_ERROR = 'This wallet has no key for that address.';
-    else if(typeof e === 'string')
-        FW.SIGN_ERROR = 'The signature was refused.';
-    else
+    var refusals = {
+        'locked':            'The wallet is locked.',
+        'unknown-address':   'This wallet has no key for that address.',
+        'cancelled':         'Signing was cancelled.',
+        'over-limit':        'This payment is over the Auto-BTCpay limits, so it waits for you to pay it by hand.',
+        'not-a-transaction': 'The transaction could not be read.',
+        'not-your-address':  'The source address does not belong to the signing key.',
+        'input-not-yours':   'The transaction spends an output that does not belong to the signing key.',
+        'parent-mismatch':   'A transaction this one spends from could not be checked.',
+        'unknown-data':      'Frogwallet does not recognise the Counterparty data in this transaction, so it did not sign it.',
+        'unknown-output':    'The transaction has an output Frogwallet cannot explain, so it did not sign it.',
+        'fee-too-high':      'The fee is above what Frogwallet signs (0.01 BTC, or 1,000 satoshis per virtual byte).',
+        'envelope-mismatch': 'The two transactions of this Taproot envelope do not match each other.',
+        'p2sh-data':         'Frogwallet does not sign the P2SH data encoding.'
+    };
+    FW.SIGN_REFUSAL = (typeof e === 'string') ? e : '';
+    if(typeof e !== 'string')
         FW.SIGN_ERROR = 'The transaction could not be prepared for signing.';
+    else
+        FW.SIGN_ERROR = refusals[e] || 'The signature was refused.';
 }
 
-// What to tell the user when a transaction was not signed
+// A short error message for a signing failure, with the reason when one was noted
 function signErrorText(){
     return 'Error signing transaction!' + (FW.SIGN_ERROR ? ' ' + FW.SIGN_ERROR : '');
 }
@@ -1486,8 +1512,9 @@ function checkBtcpayAuth(){
     // If Auto-BTCpay is enabled, make sure we have unlocked wallet available.
     // Only a wallet the user unlocked is stashed silently; a seed that is in
     // session for a payment in flight is not the user's consent.
+    // Under the shell turning it on always takes the password, and the limits.
     if(enabled && !hasBtcpayKeys()){
-        if(isWalletUnlocked())
+        if(isWalletUnlocked() && !WalletHost.active)
             keepKeysForBtcpay();
         else
             dialogEnableBtcpay();
@@ -1501,15 +1528,24 @@ function hasBtcpayKeys(){
 
 // Keep the unlocked wallet's seed and imported keys available to Auto-BTCpay
 // after a lock: imported-address orders need their own keys, and HD addresses
-// re-derive from the seed. The page keeps a copy in session storage; under the
-// shell the copy stays in the shell.
+// re-derive from the seed. The page keeps a copy in session storage. Under
+// the shell there is nothing to copy: the shell keeps the keys itself
+// (WalletHost.setAutopay).
 function keepKeysForBtcpay(){
-    if(WalletHost.active){
-        WalletHost.setAutopay(true);
+    if(WalletHost.active)
         return;
-    }
     ss.setItem('btcpayWallet', ss.getItem('wallet'));
     ss.setItem('btcpayKeys', JSON.stringify(FW.WALLET_KEYS));
+}
+
+// An amount of BTC typed into a form, in satoshis; false when it is not one
+function btcFieldSatoshis(text){
+    var value = String(text).trim();
+    if(!/^\d+(\.\d{1,8})?$/.test(value))
+        return false;
+    var parts = value.split('.'),
+        sats  = parseInt(parts[0], 10) * 100000000 + parseInt(((parts[1] || '') + '00000000').substr(0, 8), 10);
+    return (sats > 0) ? sats : false;
 }
 
 // What Auto-BTCpay can sign with: [the unlocked wallet, the copy kept for it],
@@ -1760,6 +1796,9 @@ function autoBtcpay(network, o){
             // Remove the order match from the queue and check the queue again after a brief delay
             removeFromBtcpayQueue(o.tx0_hash, o.tx1_hash);
             setTimeout(function(){ processBtcpayQueue(); },1000);
+        } else if(FW.SIGN_REFUSAL=='over-limit'){
+            // Over the limits: this one waits for the manual payment dialog
+            o.autopay = 0;
         }
         // Handle removing the hot-swapped wallet + restored keys if needed, so a
         // locked session returns to holding no secret in memory after the tx.
@@ -3540,7 +3579,7 @@ function cpBtcpay(network, source, order_match_id, fee, callback){
                     });
                 } else {
                     updateTransactionStatus('error', signErrorText());
-                    cbError(o, 'Error while trying to sign btcpay transaction',cb);
+                    cbError(o, signErrorText(), cb);
                 }
             });
         } else {
@@ -3818,6 +3857,7 @@ function cpRequest(network, data, callback){
         },
         complete: function(res, status){
             if(status=='success'){
+                noteComposed(data, res.responseJSON);
                 if(typeof callback === 'function')
                     callback(res.responseJSON);
             } else if(status=='error'){
@@ -4266,43 +4306,29 @@ function signTransaction(network, source, destination, unsignedTx, callback){
         signTransactionNow(network, source, destination, unsignedTx, callback);
         return;
     }
-    // The shell holds the key: it gives the public key now and signatures when asked
-    var answered = false,
-        answer   = function(signedTx){
-            if(answered)
-                return;
-            answered = true;
-            if(typeof callback === 'function')
-                callback(signedTx);
-        },
-        failed   = function(e){
-            console.log('error =', e);
-            noteSignError(e);
-            answer(false);
-        };
-    hostSigner((network=='testnet') ? 'testnet' : 'mainnet', source).then(function(signer){
-        try {
-            signTransactionNow(network, source, destination, unsignedTx, answer, signer);
-        } catch(e){
-            failed(e);
-        }
-    }, failed);
+    // The shell holds the key: it reads the transaction, asks, and signs
+    hostSignTransaction(network, source, unsignedTx).then(function(made){
+        callback(made.transaction);
+    }, function(e){
+        console.log('error =', e);
+        noteSignError(e);
+        callback(false);
+    });
 }
 
-// signTransaction, where the key of the source address can be used: read from
-// the page's own session, or, under the shell, through signer (see hostSigner)
-function signTransactionNow(network, source, destination, unsignedTx, callback, signer){
+// signTransaction, where the page signs or hands over: a hardware wallet
+// address, or a key read from the page's own session
+function signTransactionNow(network, source, destination, unsignedTx, callback){
     if(isHardwareWallet(source)){
         signHardwareWalletTransaction(network, source, unsignedTx);
     } else {
         var net      = (network=='testnet') ? 'testnet' : 'mainnet', 
             netName  = (network=='testnet') ? 'testnet' : 'livenet', // bitcore
             callback = (typeof callback === 'function') ? callback : false,
-            privKey  = signer ? false : getPrivateKey(net, source);
+            privKey  = getPrivateKey(net, source);
         // Set the appropriate network and get key
         NETWORK   = bc.Networks[netName];
-        var cwKey = signer ? new CWHostedKey(signer.publicKey.toString('hex'), function(digests){ return signer.sign('ecdsa', digests); })
-                           : new CWPrivateKey(privKey);
+        var cwKey = new CWPrivateKey(privKey);
         // Convert destination to array if not already
         if(typeof(destination)==='string')
             destination = [destination];
@@ -4317,7 +4343,7 @@ function signTransactionNow(network, source, destination, unsignedTx, callback, 
         }
         // Handle signing Taproot (P2TR) sources on the separate bitcoinjs6 path
         if(FWTaproot.isTaprootAddress(source)){
-            signTaprootTransaction(net, unsignedTx, signer || cwKey.getWIF(), cb);
+            signTaprootTransaction(net, unsignedTx, cwKey.getWIF(), cb);
             return;
         }
         // Check if any of the addresses are bech32
@@ -4329,7 +4355,7 @@ function signTransactionNow(network, source, destination, unsignedTx, callback, 
             // Use bitcoinjs implementation
             var netName = (net=='testnet') ? 'testnet' : 'bitcoin', // bitcoinjs
                 network = bitcoinjs.networks[netName],
-                keypair = signer ? false : bitcoinjs.ECPair.fromWIF(cwKey.getWIF(), network);
+                keypair = bitcoinjs.ECPair.fromWIF(cwKey.getWIF(), network);
             // Build the signed transaction from a list of UTXOs, with keypair signing each input
             var build = function(data, keypair){
                 var tx      = bitcoinjs.Transaction.fromHex(unsignedTx),
@@ -4379,45 +4405,12 @@ function signTransactionNow(network, source, destination, unsignedTx, callback, 
             var utxoCb = function(data){
                 var signedHex = false,
                     error     = false;
-                if(!signer){
-                    try {
-                        signedHex = build(data, keypair);
-                    } catch(e){
-                        error = e;
-                    }
-                    cb(error, signedHex);
-                    return;
-                }
-                // The key is in the shell: build once to collect the digests the builder
-                // asks to have signed, then again with the shell's signatures for them
-                var digests = [],
-                    made    = {};
                 try {
-                    build(data, {
-                        publicKey: signer.publicKey,
-                        sign: function(hash){
-                            digests.push(buffer.Buffer.from(hash));
-                            return buffer.Buffer.alloc(64, 1);
-                        }
-                    });
+                    signedHex = build(data, keypair);
                 } catch(e){
-                    cb(e, false);
-                    return;
+                    error = e;
                 }
-                signer.sign('ecdsa', digests).then(function(signatures){
-                    digests.forEach(function(d, i){
-                        made[d.toString('hex')] = signatures[i];
-                    });
-                    return build(data, {
-                        publicKey: signer.publicKey,
-                        sign: function(hash){
-                            var signature = made[buffer.Buffer.from(hash).toString('hex')];
-                            if(!signature)
-                                throw new Error('No signature for this input');
-                            return signature;
-                        }
-                    });
-                }).then(function(hex){ cb(false, hex); }, function(e){ cb(e, false); });
+                cb(error, signedHex);
             }
             // Get list of utxo
             getUTXOs(net, source, utxoCb);
@@ -4474,27 +4467,61 @@ function signTransactionNow(network, source, destination, unsignedTx, callback, 
 // Sign the reveal of a Taproot envelope (see FWTaproot.signEnvelopeReveal) with
 // the key of the source address: callback(error, reveal)
 function signTaprootEnvelopeReveal(net, source, env, callback){
-    if(!WalletHost.active){
-        var reveal = false,
-            error  = false;
-        try {
-            reveal = FWTaproot.signEnvelopeReveal(env, new CWPrivateKey(getPrivateKey(net, source)).getWIF(), net);
-        } catch(e){
-            error = e;
-        }
-        callback(error, reveal);
+    var reveal = false,
+        error  = false;
+    try {
+        reveal = FWTaproot.signEnvelopeReveal(env, new CWPrivateKey(getPrivateKey(net, source)).getWIF(), net);
+    } catch(e){
+        error = e;
+    }
+    callback(error, reveal);
+}
+
+// Sign both transactions of a Taproot envelope from a compose result r:
+// callback(signedCommit, reveal), or callback(false). Under the shell the two
+// are one request, so that the shell can check that the reveal spends the
+// commit and returns its change to the source.
+function signTaprootEnvelope(network, source, r, callback){
+    var net = (network=='testnet') ? 'testnet' : 'mainnet';
+    if(WalletHost.active){
+        FW.SIGN_ERROR = '';
+        hostSignTransaction(network, source, r.rawtransaction, { script: r.envelope_script, reveal: r.reveal_rawtransaction }).then(function(made){
+            return {
+                commit: made.transaction,
+                reveal: { hex: made.reveal, txid: bitcoinjs6.Transaction.fromHex(made.reveal).getId(), commitTxid: bitcoinjs6.Transaction.fromHex(made.transaction).getId() }
+            };
+        }).then(function(signed){
+            FW.SIGNED_BY[signed.commit] = source;
+            callback(signed.commit, signed.reveal);
+        }, function(e){
+            console.log('error =', e);
+            noteSignError(e);
+            callback(false);
+        });
         return;
     }
-    hostSigner(net, source).then(function(signer){
-        var prepared = FWTaproot.prepareEnvelopeReveal(env, signer.publicKey, net);
-        return signer.sign(prepared.kind, [prepared.digest]).then(function(signatures){
-            return prepared.finish(signatures[0]);
+    signTransaction(network, source, source, r.rawtransaction, function(signedCommit){
+        if(!signedCommit){
+            callback(false);
+            return;
+        }
+        signTaprootEnvelopeReveal(net, source, {
+            revealHex:      r.reveal_rawtransaction,
+            commitHex:      signedCommit,
+            envelopeScript: r.envelope_script,
+            controlBlock:   r.reveal_control_block,
+            revealPubkey:   r.reveal_pubkey,
+            lockScript:     r.reveal_lock_scripts[0],
+            value:          r.reveal_inputs_values[0]
+        }, function(e, reveal){
+            if(e || !reveal){
+                console.log('error =', e);
+                noteSignError(e);
+                callback(false);
+                return;
+            }
+            callback(signedCommit, reveal);
         });
-    }).then(function(reveal){
-        callback(false, reveal);
-    }, function(e){
-        noteSignError(e);
-        callback(e, false);
     });
 }
 
@@ -4522,25 +4549,14 @@ function signTaprootTransaction(network, unsignedTx, key, callback){
                 parents[txid] = info.hex;
             left--;
             if(left==0){
-                var signed   = false,
-                    prepared = false;
+                var signed = false;
                 try {
-                    var prevouts = FWTaproot.prevoutsFromParents(unsignedTx, parents);
-                    if(typeof key === 'string')
-                        signed = FWTaproot.signTransaction(unsignedTx, prevouts, key, network).hex;
-                    else
-                        prepared = FWTaproot.prepareTransaction(unsignedTx, prevouts, key.publicKey, network);
+                    signed = FWTaproot.signTransaction(unsignedTx, FWTaproot.prevoutsFromParents(unsignedTx, parents), key, network).hex;
                 } catch(e){
                     cb(e, false);
                     return;
                 }
-                if(!prepared){
-                    cb(false, signed);
-                    return;
-                }
-                signDigests(key, prepared.digests).then(function(signatures){
-                    return prepared.finish(signatures).hex;
-                }).then(function(hex){ cb(false, hex); }, function(e){ cb(e, false); });
+                cb(false, signed);
             }
         });
     });
@@ -4588,23 +4604,8 @@ function cpTaprootEnvelope(network, source, o, callback){
         r   = o.result,
         net = (network=='testnet') ? 'testnet' : 'mainnet';
     updateTransactionStatus('pending', 'Signing counterparty transaction...');
-    signTransaction(network, source, source, r.rawtransaction, function(signedCommit){
-        if(!signedCommit){
-            updateTransactionStatus('error', signErrorText());
-            cbError(false, signErrorText(), cb);
-            return;
-        }
-        signTaprootEnvelopeReveal(net, source, {
-            revealHex:      r.reveal_rawtransaction,
-            commitHex:      signedCommit,
-            envelopeScript: r.envelope_script,
-            controlBlock:   r.reveal_control_block,
-            revealPubkey:   r.reveal_pubkey,
-            lockScript:     r.reveal_lock_scripts[0],
-            value:          r.reveal_inputs_values[0]
-        }, function(e, reveal){
-        if(e || !reveal){
-            console.log('error =', e);
+    signTaprootEnvelope(network, source, r, function(signedCommit, reveal){
+        if(!signedCommit || !reveal){
             updateTransactionStatus('error', signErrorText());
             cbError(false, signErrorText(), cb);
             return;
@@ -4637,7 +4638,6 @@ function cpTaprootEnvelope(network, source, o, callback){
                         cb();
                 }
             });
-        });
         });
     });
 }
@@ -4723,33 +4723,24 @@ setInterval(retryTaprootReveals, 180000);
 // Handle signing a transaction based on what type of address it is
 function signP2SHTransaction(network, source, destination, unsignedTx, callback){
     FW.SIGN_ERROR = '';
-    if(!WalletHost.active){
-        signP2SHTransactionNow(network, source, destination, unsignedTx, callback);
-        return;
-    }
-    var failed = function(e){
-        console.log('error =', e);
-        noteSignError(e);
+    // The shell does not sign this encoding: its second transaction spends a
+    // script the shell has no way to tie to the signing key
+    if(WalletHost.active){
+        noteSignError('p2sh-data');
         if(typeof callback === 'function')
             callback(false);
-    };
-    hostSigner((network=='testnet') ? 'testnet' : 'mainnet', source).then(function(signer){
-        return signP2SHTransactionNow(network, source, destination, unsignedTx, false, signer);
-    }).then(function(signedHex){
-        if(typeof callback === 'function')
-            callback(signedHex);
-    }, failed);
+        return;
+    }
+    signP2SHTransactionNow(network, source, destination, unsignedTx, callback);
 }
 
-// signP2SHTransaction, where the key of the source address can be used: read
-// from the page's own session, or, under the shell, through signer (see
-// hostSigner), in which case the signed transaction comes back as a promise
-function signP2SHTransactionNow(network, source, destination, unsignedTx, callback, signer){
+// signP2SHTransaction, with the key read from the page's own session
+function signP2SHTransactionNow(network, source, destination, unsignedTx, callback){
     var net        = (network=='testnet') ? 'testnet' : 'mainnet', 
         netName    = (network=='testnet') ? 'testnet' : 'bitcoin', // bitcoinjs-lib
         network    = bitcoinjs.networks[netName],
         callback   = (typeof callback === 'function') ? callback : false,
-        keyPair    = signer ? false : bitcoinjs.ECPair.fromWIF(new CWPrivateKey(getPrivateKey(net, source)).getWIF(), network),
+        keyPair    = bitcoinjs.ECPair.fromWIF(new CWPrivateKey(getPrivateKey(net, source)).getWIF(), network),
         dataTx     = bitcoinjs.Transaction.fromHex(unsignedTx), // The unsigned second part of the 2 part P2SH transactions
         sigType    = bitcoinjs.Transaction.SIGHASH_ALL;         // This shouldn't be changed unless you REALLY know what you're doing
     // The digest of every input (an input's digest does not take in the other inputs' scripts)
@@ -4765,8 +4756,6 @@ function signP2SHTransactionNow(network, source, destination, unsignedTx, callba
         });
         return dataTx.toHex();
     };
-    if(signer)
-        return signer.sign('ecdsa', sigHashes).then(finish);
     var signedHex = finish(sigHashes.map(function(sigHash){ return keyPair.sign(sigHash); }));
     if(callback)
         callback(signedHex);
@@ -6024,7 +6013,15 @@ function dialogEnableBtcpay(){
         message: function(dialog){
             var msg = $('<div></div>');
             msg.append('<input name="wallet_password" type="text" class="form-control"  placeholder="Enter Password" autocomplete="off" style="-webkit-text-security: disc;"/>');
-            msg.append('<p class="justify" style="margin-top: 10px;">While Auto-BTCpay is enabled, a copy of your wallet seed and any imported private keys is kept in this window\'s session memory so that matched orders can be paid while the wallet is locked. Locking the wallet does not remove that copy; disabling Auto-BTCpay, logging out, or closing the app does.</p>');
+            if(WalletHost.active){
+                msg.append('<div class="row" style="margin-top: 10px;">' +
+                           '<div class="col-xs-6"><label>Most for one payment (BTC)</label><input name="btcpay_limit_payment" type="text" class="form-control" value="0.01" autocomplete="off"/></div>' +
+                           '<div class="col-xs-6"><label>Most in 24 hours (BTC)</label><input name="btcpay_limit_day" type="text" class="form-control" value="0.05" autocomplete="off"/></div>' +
+                           '</div>');
+                msg.append('<p class="justify" style="margin-top: 10px;">While Auto-BTCpay is enabled, Frogwallet keeps this wallet\'s keys in memory after a lock so that matched orders can be paid. While the wallet is locked it signs only BTC payments for order matches, and only inside these two limits (payment plus fee); a payment over a limit waits for you to pay it by hand. Disabling Auto-BTCpay or closing the app removes the keys from memory.</p>');
+            } else {
+                msg.append('<p class="justify" style="margin-top: 10px;">While Auto-BTCpay is enabled, a copy of your wallet seed and any imported private keys is kept in this window\'s session memory so that matched orders can be paid while the wallet is locked. Locking the wallet does not remove that copy; disabling Auto-BTCpay, logging out, or closing the app does.</p>');
+            }
             return msg;
         },
         onshown: function(dialog){
@@ -6062,9 +6059,23 @@ function dialogEnableBtcpay(){
                     dialogMessage('<i class="fa fa-lg fa-fw fa-unlock"></i> Auto-BTCpay Enabled', 'Auto-BTCpay is now enabled and any order matches for BTC will be automatically paid');
                 };
                 if(WalletHost.active){
+                    var perPayment = btcFieldSatoshis($('[name="btcpay_limit_payment"]').val()),
+                        perDay     = btcFieldSatoshis($('[name="btcpay_limit_day"]').val());
+                    if(!perPayment || !perDay || perPayment > perDay){
+                        dialogMessage(null, 'Enter both limits as amounts of BTC. The limit for one payment cannot be more than the limit for 24 hours.', true);
+                        return;
+                    }
                     WalletHost.once(function(){
                         return hostOpenWallet(pass).then(function(reason){
-                            finish(!reason ? false : (reason=='damaged' ? undecryptable : 'Invalid password'));
+                            if(reason){
+                                finish(reason=='damaged' ? undecryptable : 'Invalid password');
+                                return;
+                            }
+                            return WalletHost.setAutopay(true, pass, perPayment, perDay).then(function(){
+                                finish(false);
+                            }, function(){
+                                finish('Auto-BTCpay was not enabled: the limits could not be saved.');
+                            });
                         });
                     });
                     return;
@@ -8125,6 +8136,22 @@ function estimateHardwareTransactionSize(tx, additionalSize=0){
     return tx.virtualSize() + signatureAllowance + additionalSize;
 }
 
+// The size in virtual bytes a transaction from source has once every input
+// carries a signature of source's kind, with a public key of keyBytes bytes.
+// A signature is counted at its longest, so this is never under the real size.
+function estimateSignedSize(txHex, source, keyBytes){
+    var tx     = bitcoinjs.Transaction.fromHex(txHex),
+        weight = tx.byteLength() * 4,
+        inputs = tx.ins.length;
+    if(FWTaproot.isTaprootAddress(source))
+        weight += 2 + inputs * 66;
+    else if(isBech32(source))
+        weight += 2 + inputs * 108;
+    else
+        weight += inputs * (74 + keyBytes) * 4;
+    return Math.ceil(weight / 4);
+}
+
 // Function to handle generating transactions to determine actual tx size (used in fee estimation)
 function updateTransactionSize(additionalSize=0){
     var submit = $('#btn-submit'),
@@ -8138,7 +8165,7 @@ function updateTransactionSize(additionalSize=0){
                 dest    = (FW.SEND_DESTINATIONS) ? FW.SEND_DESTINATIONS : source,
                 rawtx   = getRawTransaction(o);
             var hardwareSource = isHardwareWallet(source),
-                finishEstimate = function(signedTx){
+                finishEstimate = function(signedTx, estimate){
                 if(!FW.TRANSACTION_SIZE_GUARD.isCurrent(request))
                     return;
                 var txHex = (signedTx) ? signedTx : rawtx;
@@ -8146,6 +8173,8 @@ function updateTransactionSize(additionalSize=0){
                     sz    = tx.virtualSize();
                 if(hardwareSource)
                     sz = estimateHardwareTransactionSize(tx, additionalSize);
+                else if(estimate)
+                    sz = estimate;
                 else if(!signedTx)
                     sz = sz + 200;
                 // Add any additional tx size to the total size (MPMA Sends, etc)
@@ -8159,8 +8188,15 @@ function updateTransactionSize(additionalSize=0){
                 FW.IGNORE_SUBMIT = false;
                 submit.removeClass("disabled")
             };
+            // Under the shell a signature means a question to the person at
+            // the screen, so the size is worked out without one
+            var estimateFor = function(publicKey){
+                finishEstimate(false, estimateSignedSize(rawtx, source, (publicKey && publicKey.length==130) ? 65 : 33));
+            };
             if(hardwareSource)
                 finishEstimate();
+            else if(WalletHost.active)
+                WalletHost.publicKey(network=='testnet', addressIndex(source), source).then(estimateFor, function(){ estimateFor(false); });
             else
                 signTransaction(network, source, dest, rawtx, finishEstimate);
         } else {

@@ -8,7 +8,7 @@
 use ripemd::Ripemd160;
 use sha2::{Digest, Sha256};
 
-fn hash160(data: &[u8]) -> [u8; 20] {
+pub(crate) fn hash160(data: &[u8]) -> [u8; 20] {
     Ripemd160::digest(Sha256::digest(data)).into()
 }
 

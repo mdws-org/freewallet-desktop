@@ -6,11 +6,15 @@
 //! `shim/fw-host.js` provides that surface on top of Tauri and is injected into
 //! the main frame before any page script runs.
 
-use tauri::{Url, WebviewUrl, WebviewWindowBuilder};
+use tauri::{Manager, Url, WebviewUrl, WebviewWindowBuilder};
 
 mod art_viewer;
 mod kdf;
 mod address;
+mod approve;
+mod autopay;
+mod counterparty;
+mod tx;
 mod sign;
 mod vault;
 mod wallet;
@@ -61,7 +65,8 @@ pub fn run() {
             wallet::vault_reveal_seed,
             wallet::vault_reveal_key,
             wallet::vault_public_key,
-            wallet::vault_sign,
+            wallet::vault_autopay_limits,
+            wallet::vault_sign_transaction,
             wallet::vault_sign_message
         ]);
     #[cfg(feature = "test-hooks")]
@@ -82,13 +87,16 @@ pub fn run() {
             wallet::vault_reveal_seed,
             wallet::vault_reveal_key,
             wallet::vault_public_key,
-            wallet::vault_sign,
+            wallet::vault_autopay_limits,
+            wallet::vault_sign_transaction,
             wallet::vault_sign_message,
             test_hooks::test_report,
             test_hooks::test_snapshot
         ]);
     builder
         .setup(|app| {
+            // The Auto-BTCpay limits live in the app's data folder, where the page cannot write.
+            app.state::<wallet::Wallet>().keep_limits_in(app.path().app_data_dir()?.join("autopay.json"));
             // nw.App.manifest.version is read synchronously by the page, so the
             // version is handed to the shim before it runs.
             let boot = format!(

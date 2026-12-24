@@ -114,14 +114,29 @@
             return call('vault_lock');
         },
 
-        // Keep keys available for Auto-BTCpay after a lock, or stop keeping them.
-        setAutopay: function (on) {
+        // Auto-BTCpay. On: the shell keeps the keys after a lock and, while
+        // locked, signs only a BTCpay inside the two limits (satoshis: the
+        // most for one payment, the most in 24 hours). Takes the wallet
+        // password as just typed; rejects with 'wrong-password', 'locked' or
+        // 'limits'. Off needs nothing and drops keys kept for a locked wallet.
+        setAutopay: function (on, password, perPayment, perDay) {
             var before = session.autopay;
-            session.autopay = !!on;
-            return call('vault_set_autopay', { on: !!on }).then(nothing, function (e) {
-                session.autopay = on ? false : before;
+            if (on) {
+                return call('vault_set_autopay', { on: true, password: String(password), perPayment: perPayment, perDay: perDay }).then(function () {
+                    session.autopay = true;
+                });
+            }
+            session.autopay = false;
+            return call('vault_set_autopay', { on: false }).then(nothing, function (e) {
+                session.autopay = before;
                 console.log('wallet host: Auto-BTCpay not changed:', e);
             });
+        },
+
+        // The limits and what the last 24 hours used of them ({per_payment,
+        // per_day, spent_today}, satoshis), or null while Auto-BTCpay is off.
+        autopayLimits: function () {
+            return call('vault_autopay_limits');
         },
 
         status: function () {
@@ -152,15 +167,22 @@
             return call('vault_public_key', { testnet: !!testnet, index: index, address: address });
         },
 
-        // Signatures (hex, 64 bytes each) by the key of one address for
-        // 32-byte digests (hex), in order. kind: 'ecdsa', 'schnorr' (BIP340
-        // with the key as it is) or 'taproot' (BIP340 with the key tweaked for
-        // its Taproot output).
-        sign: function (testnet, index, address, kind, digests) {
-            return call('vault_sign', { testnet: !!testnet, index: index, address: address, kind: kind, digests: digests });
+        // Sign a transaction with the key of one address. request is
+        // {testnet, index, address, unsigned, parents, envelope, page_says}:
+        // the unsigned transaction and every transaction it spends from (hex),
+        // for a Taproot envelope its {script, reveal}, and the page's words
+        // for what it composed. The shell reads the transaction, shows what it
+        // does in a box of its own and signs if the person agrees; locked with
+        // Auto-BTCpay on it signs a BTCpay inside the limits and asks nobody.
+        // Resolves to {transaction, reveal} (signed, hex). Rejects with
+        // 'cancelled', 'locked', 'over-limit', 'unknown-address' or the reason
+        // the transaction was refused.
+        signTransaction: function (request) {
+            return call('vault_sign_transaction', { request: request });
         },
 
-        // A Bitcoin signed message (base64) for a text.
+        // A Bitcoin signed message (base64) for a text, once the shell has shown
+        // the text in a box of its own and the person agreed ('cancelled' if not).
         signMessage: function (testnet, index, address, message) {
             return call('vault_sign_message', { testnet: !!testnet, index: index, address: address, message: String(message) });
         },

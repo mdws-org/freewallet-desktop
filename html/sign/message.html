@@ -96,9 +96,11 @@ $(document).ready(function(){
             updateTransactionStatus('pending', 'Signing message...');
             // Handle signing the message and populating the 'Signed' box
             var network   = (FW.WALLET_NETWORK==2) ? 'testnet' : 'mainnet';
-            signMessageThen(network, vals.source, vals.message, function(signature){
+            signMessageThen(network, vals.source, vals.message, function(signature, why){
                 if(signature){
                     updateTransactionStatus('success', 'Message successfully signed!');
+                } else if(why=='cancelled'){
+                    updateTransactionStatus('error', 'Signing was cancelled.');
                 } else {
                     updateTransactionStatus('error', 'Error signing message!');
                 }

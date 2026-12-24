@@ -924,6 +924,47 @@ mod tests {
     }
 
     #[test]
+    fn the_box_shows_a_classic_send_every_payment_and_an_envelope_once() {
+        use std::cell::RefCell;
+        let (wallet, key, address, script, _) = signing_wallet("box-kinds");
+        let shown: RefCell<Vec<Notice>> = RefCell::new(Vec::new());
+        let yes = |notice: &Notice| {
+            shown.borrow_mut().push(notice.clone());
+            true
+        };
+        let stranger = "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4";
+
+        // A classic send: 5 base units of XCP (asset id 1) to the address of the first output.
+        let classic = [&[0u8, 0, 0, 0][..], &1u64.to_be_bytes(), &5u64.to_be_bytes()].concat();
+        let (unsigned, parents) = tx::tests::spending(&key, vec![tx::tests::out(600, tx::tests::STRANGER), tx::tests::data_output(&key, &classic), tx::tests::out(998_400, &script)]);
+        wallet.sign_transaction(&yes, 0, &request(&address, unsigned, parents)).unwrap();
+        assert_eq!(
+            shown.borrow()[0].body,
+            format!("From: {address}\nSends: 0.00000005 XCP\nTo: {stranger}\n\nBitcoin out: 0.00000600 BTC to {stranger}\nFee: 0.00001000 BTC\nChange: 0.00998400 BTC back to your address")
+        );
+
+        // Two payments: each has its own line.
+        let other = format!("0014{}", "22".repeat(20));
+        let (unsigned, parents) = tx::tests::spending(&key, vec![tx::tests::out(50_000, tx::tests::STRANGER), tx::tests::out(30_000, &other), tx::tests::out(919_000, &script)]);
+        wallet.sign_transaction(&yes, 0, &request(&address, unsigned, parents)).unwrap();
+        let body = shown.borrow()[1].body.clone();
+        let out_lines: Vec<&str> = body.lines().filter(|line| line.starts_with("Bitcoin out: ")).collect();
+        assert_eq!(out_lines.len(), 2, "{body}");
+        assert_eq!(out_lines[0], format!("Bitcoin out: 0.00050000 BTC to {stranger}"));
+        assert!(out_lines[1].starts_with("Bitcoin out: 0.00030000 BTC to bc1q") && !out_lines[1].ends_with(stranger), "{body}");
+
+        // An envelope: one box for the commit and the reveal, and both come back signed.
+        let (commit, parents, envelope) = tx::tests::enveloped(&key, &[30, 1, 2]);
+        let mut both = request(&address, commit, parents);
+        both.envelope = Some(envelope);
+        let signed = wallet.sign_transaction(&yes, 0, &both).unwrap();
+        assert_eq!(shown.borrow().len(), 3);
+        assert!(shown.borrow()[2].body.ends_with("\n\nThis signs two transactions: a commit, and the reveal that spends it."), "{}", shown.borrow()[2].body);
+        assert!(signed.reveal.is_some_and(|reveal| reveal != both.envelope.as_ref().unwrap().reveal));
+        assert_ne!(signed.transaction, both.unsigned);
+    }
+
+    #[test]
     fn a_message_is_signed_only_after_its_text_is_shown_and_answered_yes() {
         use std::cell::RefCell;
         let (wallet, key, _, _, _) = signing_wallet("message");
@@ -944,9 +985,14 @@ mod tests {
         wallet.sign_message(&answer(true), false, Some(0), None, "m").unwrap();
         assert!(shown.borrow()[2].body.starts_with(&format!("With: {legacy}\n")));
         assert_eq!(wallet.sign_message(&answer(true), false, None, Some("1NotInThisWallet"), "m").err().as_deref(), Some("unknown-address"));
-        // Locked with Auto-BTCpay on, a message is still not signed.
+        // Locked while the box was open: the yes does not count.
         wallet.enable_autopay("a password 12", 100_000, 250_000).unwrap();
-        wallet.lock().unwrap();
+        let locks = |_: &Notice| {
+            wallet.lock().unwrap();
+            true
+        };
+        assert_eq!(wallet.sign_message(&locks, false, Some(0), Some(&legacy), "m").err().as_deref(), Some("locked"));
+        // Locked with Auto-BTCpay on, a message is still not signed.
         assert_eq!(wallet.sign_message(&answer(true), false, Some(0), Some(&legacy), "m").err().as_deref(), Some("locked"));
         assert_eq!(shown.borrow().len(), 3);
     }
@@ -964,6 +1010,12 @@ mod tests {
         assert_eq!(wallet.sign_transaction(&nobody, now, &request(&address, unsigned, parents)).err().as_deref(), Some("locked"));
         let broadcast = tx::tests::spending(&key, vec![tx::tests::data_output(&key, &[30, 1, 2, 3]), tx::tests::out(999_000, &script)]);
         assert_eq!(wallet.sign_transaction(&nobody, now, &request(&address, broadcast.0, broadcast.1)).err().as_deref(), Some("locked"));
+
+        // A BTCpay in a Taproot envelope, small enough for the limits.
+        let (commit, parents, envelope) = tx::tests::enveloped(&key, &[&[11u8][..], &[0xaa; 32], &[0xbb; 32]].concat());
+        let mut enveloped = request(&address, commit, parents);
+        enveloped.envelope = Some(envelope);
+        assert_eq!(wallet.sign_transaction(&nobody, now, &enveloped).err().as_deref(), Some("locked"));
 
         // A BTCpay counts as its payment plus its fee. 90,000 + 10,000 is at
         // the limit for one payment; one satoshi more is over it.

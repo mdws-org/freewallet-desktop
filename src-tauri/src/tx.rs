@@ -872,8 +872,13 @@ pub(crate) mod tests {
     }
 
     fn spending_from(from: ScriptBuf, outputs: Vec<TxOut>) -> (String, Vec<String>) {
+        spending_sats(from, 1_000_000, outputs)
+    }
+
+    /// A transaction with `outputs` that spends one output of `sats` paid to `from`, and that parent.
+    fn spending_sats(from: ScriptBuf, sats: u64, outputs: Vec<TxOut>) -> (String, Vec<String>) {
         let input = |previous_output| TxIn { previous_output, script_sig: ScriptBuf::new(), sequence: Sequence::MAX, witness: Witness::new() };
-        let parent = Transaction { version: Version::TWO, lock_time: LockTime::ZERO, input: vec![input(OutPoint::null())], output: vec![TxOut { value: Amount::from_sat(1_000_000), script_pubkey: from }] };
+        let parent = Transaction { version: Version::TWO, lock_time: LockTime::ZERO, input: vec![input(OutPoint::null())], output: vec![TxOut { value: Amount::from_sat(sats), script_pubkey: from }] };
         let tx = Transaction { version: Version::TWO, lock_time: LockTime::ZERO, input: vec![input(OutPoint { txid: parent.compute_txid(), vout: 0 })], output: outputs };
         (hex::encode(serialize(&tx)), vec![hex::encode(serialize(&parent))])
     }
@@ -900,6 +905,19 @@ pub(crate) mod tests {
 
     fn parse_any(hex_text: &str) -> Transaction {
         deserialize(&hex::decode(hex_text).unwrap()).unwrap()
+    }
+
+    /// The commit, its parents and the envelope of a Taproot envelope that
+    /// carries `message` (75 bytes at most) for the Segwit address of `key`.
+    pub(crate) fn enveloped(key: &sign::Key, message: &[u8]) -> (String, Vec<String>, Envelope) {
+        let (_, own_script) = own_segwit(key);
+        let plain = x_only(&key.secret).unwrap();
+        let envelope_script = [&[0x00, 0x63, message.len() as u8][..], message, &[0x68, 0x20], &plain, &[0xac]].concat();
+        let (commit_x, _) = commit_key(&plain, &envelope_script).unwrap();
+        let (commit, parents) = spending(key, vec![TxOut { value: Amount::from_sat(2_000), script_pubkey: p2tr_script(&commit_x) }, out(997_000, &own_script)]);
+        let input = TxIn { previous_output: OutPoint { txid: parse_any(&commit).compute_txid(), vout: 0 }, script_sig: ScriptBuf::new(), sequence: Sequence::MAX, witness: Witness::new() };
+        let reveal = Transaction { version: Version::TWO, lock_time: LockTime::ZERO, input: vec![input], output: vec![out(0, "6a08434e545250525459"), out(546, &own_script)] };
+        (commit, parents, Envelope { script: hex::encode(&envelope_script), reveal: hex::encode(serialize(&reveal)) })
     }
 
     pub(crate) const STRANGER: &str = "0014751e76e8199196d454941c45d1b3a323f1433bd6";
@@ -945,8 +963,17 @@ pub(crate) mod tests {
         // A data output in the multisig shape whose third key is someone else's.
         let multisig = format!("5121{}21{}21{}53ae", "02".repeat(33), "03".repeat(33), "02".repeat(33));
         assert_eq!(refusal(&key, &source, vec![out(1_000, &multisig), change()]), Some(Refusal::UnknownOutput));
-        // A fee over 0.01 BTC, and outputs that add up to more than the input.
+        // A fee over 1,000 satoshis per virtual byte, and outputs that add up to more than the input.
         assert_eq!(refusal(&key, &source, vec![out(50_000, STRANGER)]), Some(Refusal::FeeTooHigh));
+        // A large transaction at a lower rate: a fee of exactly 0.01 BTC is read, one satoshi more is refused.
+        let large = |fee: u64| {
+            let mut outputs = vec![out(546, STRANGER); 40];
+            outputs.push(out(3_000_000 - 40 * 546 - fee, &own_script));
+            let (unsigned, parents) = spending_sats(Own::of(&key).unwrap().p2wpkh.unwrap(), 3_000_000, outputs);
+            read(&key, &source, false, &unsigned, &parents, None).map(|read| read.fee)
+        };
+        assert_eq!(large(1_000_000), Ok(1_000_000));
+        assert_eq!(large(1_000_001).err(), Some(Refusal::FeeTooHigh));
         assert_eq!(refusal(&key, &source, vec![out(1_000_001, STRANGER)]), Some(Refusal::NotATransaction));
         // A source address that is not this key's.
         assert_eq!(refusal(&key, "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4", vec![change()]), Some(Refusal::NotYourAddress));

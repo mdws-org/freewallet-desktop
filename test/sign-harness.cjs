@@ -50,7 +50,9 @@ function page(opts = {}) {
         const start = app.indexOf('function ' + name + '(');
         return start === -1 ? '' : app.slice(start, app.indexOf('\n}\n', start) + 3);
     }).join('\n\n');
-    ctx.FW = { WALLET_ADDRESSES: opts.addresses || [], WALLET_KEYS: opts.keys || {}, WALLET_NETWORK: 1 };
+    ctx.FW = { WALLET_ADDRESSES: opts.addresses || [], WALLET_KEYS: opts.keys || {}, WALLET_NETWORK: 1, SIGNED_BY: {} };
+    // What the signing functions report of an address's key becoming visible: [address, why]
+    ctx.exposed = [];
     ctx.utxos = {};
     ctx.parents = {};
     vm.runInContext(`
@@ -58,6 +60,7 @@ function page(opts = {}) {
         // A seed no fixture address comes from: the keys under test are given by address
         function getWallet(){ return '00112233445566778899aabbccddeeff'; }
         function isHardwareWallet(){ return false; }
+        function noteKeyExposure(address, why){ exposed.push([address, why]); }
         function getUTXOs(network, address, callback){ setTimeout(function(){ callback(utxos[address] || []); }, 0); }
         function getTx(network, txid, callback){ setTimeout(function(){ callback(parents[txid] ? { hex: parents[txid] } : null); }, 0); }
     `, ctx);

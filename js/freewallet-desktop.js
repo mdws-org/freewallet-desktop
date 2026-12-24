@@ -65,6 +65,9 @@ FW.DISPENSERS       = {}; // Dispensers cache
 // Load the last known wallet balances and history
 FW.WALLET_BALANCES = JSON.parse(ls.getItem('walletBalances')) || [];
 FW.WALLET_HISTORY  = JSON.parse(ls.getItem('walletHistory'))  || [];
+// Addresses whose public key is known to be visible, and why (js/key-exposure.js)
+FW.KEY_EXPOSURE = KeyExposure.parse(ls.getItem('walletExposure'));
+FW.SIGNED_BY    = {}; // Signed transaction hex / the address that signed it, until it is broadcast
 FW.BALANCE_PRELOAD_STARTED = {};
 
 // Define default server info
@@ -345,6 +348,7 @@ function resetWallet(){
     ls.removeItem('walletAddresses');
     ls.removeItem('walletAddressLabel');
     ls.removeItem('walletBalances');
+    ls.removeItem('walletExposure');
     ls.removeItem('walletBalanceOptions');
     ls.removeItem('walletFormat');
     ls.removeItem('walletHistory');
@@ -366,6 +370,7 @@ function resetWallet(){
         WalletHost.reset();
     FW.WALLET_ADDRESS   = null;
     FW.WALLET_ADDRESSES = []
+    FW.KEY_EXPOSURE     = {};
     FW.WALLET_BALANCES  = [];
     FW.WALLET_HISTORY   = [];
     FW.BALANCE_PRELOAD_STARTED = {};
@@ -1821,6 +1826,32 @@ function updateBTCBalance(address, callback){
     });
 }
 
+// Record that an address's public key is visible (why: 'spent' or 'signed')
+function noteKeyExposure(address, why){
+    if(!KeyExposure.record(FW.KEY_EXPOSURE, address, why))
+        return;
+    ls.setItem('walletExposure', JSON.stringify(FW.KEY_EXPOSURE));
+    if($('.address-list').length)
+        updateAddressList();
+}
+
+// A signed transaction was broadcast: the address that signed it has spent
+function noteBroadcast(tx){
+    var source = FW.SIGNED_BY[tx];
+    if(!source)
+        return;
+    delete FW.SIGNED_BY[tx];
+    noteKeyExposure(source, 'spent');
+}
+
+// The mark shown beside an address whose public key is visible ('' for none)
+function keyExposureMark(address){
+    var why = KeyExposure.reason(FW.KEY_EXPOSURE, address);
+    if(!why)
+        return '';
+    return '<div class="address-list-exposed" title="' + escapeHtml(KeyExposure.explain(why)) + '"><i class="fa fa-fw fa-eye"></i> Public key exposed</div>';
+}
+
 // Convert an Esplora address response into its total balance in satoshis
 function getEsploraBalance(o){
     if(!o || !o.chain_stats || !o.mempool_stats)
@@ -1849,6 +1880,8 @@ function getBTCBalance(address, source, callback){
         $.getJSON('https://api.blockcypher.com/v1/btc/main/addrs/' + addr + '/balance', function( o ){
             if(typeof o.balance === 'number')
                 bal = o.balance + o.unconfirmed_balance;
+            if(KeyExposure.spentInBlockcypher(o))
+                noteKeyExposure(addr, 'spent');
         }).always(function(){
             callback(bal);
         });
@@ -1857,6 +1890,8 @@ function getBTCBalance(address, source, callback){
         var url = (FW.WALLET_NETWORK==2) ? 'https://blockstream.info/testnet4/api' : 'https://blockstream.info/api';
         $.getJSON(url + '/address/' + addr, function( o ){
             bal = getEsploraBalance(o);
+            if(KeyExposure.spentInEsplora(o))
+                noteKeyExposure(addr, 'spent');
         }).always(function(){
             callback(bal);
         });
@@ -2986,6 +3021,7 @@ function updateAddressList(){
                 html += '    <div class="address-list-info">';
                 html += '        <div class="address-list-label">' + label + '</div>';
                 html += '        <div class="address-list-address">' + address + '</div>';
+                html += '        ' + keyExposureMark(item.address);
                 html += '        <div class="address-list-amount"><div class="fw-icon-20 fw-icon-btc pull-left margin-right-5"></div> ' + numeral(btc_amt).format(fmt) + '</div>';
                 html += '        <div class="address-list-amount"><div class="fw-icon-20 fw-icon-xcp pull-left margin-right-5"></div> ' + numeral(xcp_amt).format(fmt) + '</div>';
                 html += '    </div>';
@@ -4219,6 +4255,13 @@ function isMultiSendSupported(address){
 // Handle signing a transaction based on what type of address it is
 function signTransaction(network, source, destination, unsignedTx, callback){
     FW.SIGN_ERROR = '';
+    var signedFor = callback;
+    callback = function(signedTx){
+        if(typeof signedTx === 'string')
+            FW.SIGNED_BY[signedTx] = source;
+        if(typeof signedFor === 'function')
+            signedFor(signedTx);
+    };
     if(isHardwareWallet(source) || !WalletHost.active){
         signTransactionNow(network, source, destination, unsignedTx, callback);
         return;
@@ -4783,7 +4826,13 @@ function signMessage(network, source, message){
 // signMessage for a caller that can wait: done(signature), or done(false, why)
 // where why is 'unknown-address' when the wallet has no key for the address
 function signMessageThen(network, source, message, done){
-    var net = (network=='testnet') ? 'testnet' : 'mainnet';
+    var net = (network=='testnet') ? 'testnet' : 'mainnet',
+        tell = done;
+    done = function(sig, why){
+        if(sig)
+            noteKeyExposure(source, 'signed');
+        tell(sig, why);
+    };
     if(!WalletHost.active){
         var sig = false;
         if(!getPrivateKey(net, source)){
@@ -4834,6 +4883,7 @@ function broadcastTransaction(network, tx, callback){
             // Handle successful broadcast
             if(o && o.responseJSON && o.responseJSON.tx_hash){
                 var txid = o.responseJSON.tx_hash;
+                noteBroadcast(tx);
                 if(callback)
                     callback(txid);
                 if(txid)
@@ -4853,6 +4903,7 @@ function broadcastTransaction(network, tx, callback){
                         var txid = (testnet && o && /^[0-9a-f]{64}$/i.test(o.responseText || '')) ? o.responseText :
                                    (o && o.responseJSON && o.responseJSON.tx && o.responseJSON.tx.hash);
                         if(txid){
+                            noteBroadcast(tx);
                             if(callback)
                                 callback(txid);
                             if(txid)

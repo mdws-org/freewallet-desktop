@@ -77,7 +77,8 @@
     'walletEncrypted', 'walletAddress', 'walletAddresses', 'walletAddressLabel',
     'walletBalances', 'walletBalanceOptions', 'walletFormat', 'walletHistory',
     'walletNetwork', 'walletMarkets', 'walletMarketOptions', 'walletDispensers',
-    'walletDispenserOptions', 'btcpayOrders', 'btcpayMatches', 'btcpayQueue'
+    'walletDispenserOptions', 'btcpayOrders', 'btcpayMatches', 'btcpayQueue',
+    'walletExposure'
   ];
 
   // Entries whose value is JSON in localStorage.

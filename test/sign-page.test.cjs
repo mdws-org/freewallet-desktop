@@ -138,6 +138,8 @@ test('under the shell a message is signed by the shell, with the key of its addr
         const got = await new Promise((resolve) => { p.done = (sig, why) => resolve({ sig, why }); vm.runInContext('signMessageThen(args[0], args[1], args[2], done)', p); });
         assert.equal(got.sig, 'signed by the shell: ' + KEYS[m.key].public_key + ' ' + m.message);
         assert.deepEqual(s.calls, [['vault_sign_message', { testnet: m.network === 'testnet', index: indexOf(m.role), address: m.source, message: m.message }]]);
+        // A signature lets its holder recover the key, so the address is marked
+        assert.equal(JSON.stringify(p.exposed), JSON.stringify([[m.source, 'signed']]));
     }
     const m = V.messages[0];
     for (const [opts, why] of [[{ locked: true }, 'locked'], [{ answer: { vault_sign_message: () => { throw 'unknown-address'; } } }, 'unknown-address']]) {
@@ -145,6 +147,7 @@ test('under the shell a message is signed by the shell, with the key of its addr
         p.args = [m.network, m.source, m.message];
         const got = await new Promise((resolve) => { p.done = (sig, w) => resolve({ sig, w }); vm.runInContext('signMessageThen(args[0], args[1], args[2], done)', p); });
         assert.deepEqual(got, { sig: false, w: why });
+        assert.equal(p.exposed.length, 0, 'nothing was signed, so nothing is marked');
     }
 });
 
@@ -255,9 +258,13 @@ test('the reason for a failure does not carry over to the next signature', async
     for (const c of [byKind('ecdsa', 'segwit source'), byKind('p2sh')]) {
         const { p, s } = shellPage(c, { locked: true });
         assert.equal((await run(p, fnOf(c), c)).error, 'Error signing transaction! The wallet is locked.');
+        assert.equal(Object.keys(p.FW.SIGNED_BY).length, 0, 'a refused signature is not remembered');
         s.opts.locked = false;
         const r = await run(p, fnOf(c), c);
         assert.equal(r.signed, c.signed);
+        // signTransaction remembers which address signed, for the mark made at broadcast; signing alone marks nothing
+        if (fnOf(c) === 'signTransaction') assert.equal(JSON.stringify(p.FW.SIGNED_BY), JSON.stringify({ [c.signed]: c.source }));
+        assert.equal(p.exposed.length, 0);
         assert.equal(r.error, 'Error signing transaction!');
     }
 });

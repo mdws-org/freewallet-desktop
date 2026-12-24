@@ -16,6 +16,10 @@
             </select>
         </div>
     </div>
+    <!-- What a Taproot address shows of its key -->
+    <div class="alert alert-info" id="taprootExposureNote" style="display:none">
+        A Taproot address is its public key, so the key is visible to anyone who has the address. Legacy and Segwit addresses keep the key hidden until the address first sends. This matters only if quantum computers become able to work out a private key from a public key; no change to Bitcoin that addresses this is active yet.
+    </div>
     <!-- Address Count -->
     <div class="form-group" id="addressCountWrapper">
         <label for="addressCount" class="col-sm-3 control-label text-left">
@@ -89,6 +93,7 @@ $(document).ready(function(){
 
     $('#addressType').change(function(){
         var val = $(this).val();
+        $('#taprootExposureNote').toggle(val=='taproot');
         // Display textarea for entering watch-only addresses
         if(val=='watch'){
             watch.show();

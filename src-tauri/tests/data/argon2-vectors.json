@@ -1,0 +1,71 @@
+{
+ "_comment": "Argon2id, version 0x13, 96-byte output split as enc[0:32] mac[32:64] verifier=sha256(out[64:96]); m in KiB. Written by tools/make-argon2-vectors.py with argon2-cffi 25.1.0 (the C reference library). Not to be edited by hand.",
+ "cases": [
+  {
+   "name": "default parameters",
+   "password": "correct horse battery staple",
+   "salt": "000102030405060708090a0b0c0d0e0f",
+   "m": 65536,
+   "t": 3,
+   "p": 1,
+   "enc": "c3dd93bf49991c902a7d2f4e0eccb2b98088f9acc2bae17d2925d4a0e87ed6be",
+   "mac": "41d14c962f1591df09b3723184c2e1c1ce15c7cac3912920a6695cfc8bee9030",
+   "verifier": "b5a2a5066fac9f072465e3d25b9439c677887a07e60aa4372431af459c0c9107"
+  },
+  {
+   "name": "default parameters, second salt",
+   "password": "correct horse battery staple",
+   "salt": "ffeeddccbbaa99887766554433221100",
+   "m": 65536,
+   "t": 3,
+   "p": 1,
+   "enc": "68b093e3e4e41e077a7ed423dc5e89d22f6bb1c6eed75a8b250b6ffb1c3aea10",
+   "mac": "5a9905a79cd500d0a2c1d6e86d87058d28876d2a754df4d474444539a9e67b4e",
+   "verifier": "d02c45e323ea76c0e20e28866d44c15cbde99526ba6cb71265dd969aa1645b75"
+  },
+  {
+   "name": "non-ASCII password",
+   "password": "pässwörd-日本語-🐸",
+   "salt": "0f0e0d0c0b0a09080706050403020100",
+   "m": 65536,
+   "t": 3,
+   "p": 1,
+   "enc": "80c9fc2d2545987e7c8d1d7f8f1d9dfc4d2924a401816754ffea9f17fa40957b",
+   "mac": "cf81662d13d485157572c231a77b94935e5cebf298dab488310ce34ea0f4f9e2",
+   "verifier": "75529bb2b9d36a5290f68d31d9abd73e91611bfac4a1625a15da1b94301b9edb"
+  },
+  {
+   "name": "lowest accepted memory",
+   "password": "a new password 9",
+   "salt": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+   "m": 19456,
+   "t": 2,
+   "p": 1,
+   "enc": "eb2a2eab3d0e8630026fbb8335ca86f6a154484a9273618ef82224665e20944a",
+   "mac": "ceff6bb5750995d6e05de315ea18041bb4e1d049318ebc200466be99b26257fb",
+   "verifier": "e8eeef4fb6e6ce64b98b9e59fadb1142717f0409c9b37d1c32c2712ca1f814e5"
+  },
+  {
+   "name": "more lanes and passes",
+   "password": "a new password 9",
+   "salt": "a0a1a2a3a4a5a6a7a8a9aaabacadaeaf",
+   "m": 32768,
+   "t": 4,
+   "p": 2,
+   "enc": "82a5d83080b44c2a438e711429a7ea8bc649e9659d095da11634d9c1570eb47a",
+   "mac": "7b7f9d92dcf0deca93602a08ab3b8f62b19d0e9a7c2e3a45820b6744a9d52d7b",
+   "verifier": "28452336412fec94947619ec3eb819c434e2ca7af4bc233529468fe1790b2d2b"
+  },
+  {
+   "name": "empty-looking but valid one-character password",
+   "password": "x",
+   "salt": "11111111111111111111111111111111",
+   "m": 19456,
+   "t": 2,
+   "p": 1,
+   "enc": "df5e411494b63c3564033924a96aedfe1ab93a1713d8ab8d4e08301def78a66e",
+   "mac": "dff2da3c8db66e19f4f85d40f31719636edaf3795160c98f4bb186c0462efb80",
+   "verifier": "e84a6dc5a3e7eae03dca56ac6a89642b3d86a93baf21bd7f3522d85b931353d8"
+  }
+ ]
+}

@@ -97,14 +97,15 @@ impl Wallet {
         f(&mut guard)
     }
 
-    /// Open a stored record. A record below the default round count is
-    /// re-keyed under the same password and returned for the page to store.
+    /// Open a stored record. A record whose key is weaker than a new one
+    /// would be is re-keyed under the same password and returned for the page
+    /// to store.
     pub fn open(&self, password: &str, record: &str) -> Result<Opened, String> {
         let opened = vault::open(record, password).map_err(reason)?;
         let account = account_of(&opened.seed_hex)?;
         let imported = imported_map(&opened.imported_json).into_keys().collect();
         let (descriptor, keys, new_record) = if vault::needs_upgrade(&opened.descriptor) {
-            let (descriptor, keys) = vault::new_keys(password, vault::DEFAULT_ITERATIONS).map_err(reason)?;
+            let (descriptor, keys) = vault::new_keys(password).map_err(reason)?;
             let written = vault::seal_with(&descriptor, &keys, &opened.seed_hex, &opened.imported_json).map_err(reason)?;
             (descriptor, keys, Some(written))
         } else {
@@ -135,7 +136,7 @@ impl Wallet {
         let seed_hex = Zeroizing::new(seed_hex.to_string());
         let account = account_of(&seed_hex)?;
         let imported = imported_map(&imported_json).into_keys().collect();
-        let (descriptor, keys) = vault::new_keys(password, vault::DEFAULT_ITERATIONS).map_err(reason)?;
+        let (descriptor, keys) = vault::new_keys(password).map_err(reason)?;
         let record = vault::seal_with(&descriptor, &keys, &seed_hex, &imported_json).map_err(reason)?;
         self.with(|session| {
             *session = Some(Session { descriptor, keys, seed_hex, imported_json, unlocked: true, autopay: false });
@@ -152,7 +153,7 @@ impl Wallet {
         }
         self.status().and_then(|s| if s.unlocked { Ok(()) } else { Err("locked".to_string()) })?;
         let opened = vault::open(record, current_password).map_err(reason)?;
-        let (descriptor, keys) = vault::new_keys(new_password, vault::DEFAULT_ITERATIONS).map_err(reason)?;
+        let (descriptor, keys) = vault::new_keys(new_password).map_err(reason)?;
         let written = vault::seal_with(&descriptor, &keys, &opened.seed_hex, &opened.imported_json).map_err(reason)?;
         self.with(|session| {
             let s = session.as_mut().filter(|s| s.unlocked).ok_or("locked")?;
@@ -442,8 +443,13 @@ mod tests {
         serde_json::from_str(include_str!("../tests/data/sign-vectors.json")).unwrap()
     }
 
-    fn stored_iter(record: &str) -> u64 {
-        serde_json::from_str::<Value>(record).unwrap()["crypto"]["iter"].as_u64().unwrap()
+    /// The derivation a record names, as "argon2id m/t/p" or "pbkdf2-sha256 rounds".
+    fn stored_kdf(record: &str) -> String {
+        let c = &serde_json::from_str::<Value>(record).unwrap()["crypto"];
+        match c["kdf"].as_str().unwrap() {
+            "argon2id" => format!("argon2id {}/{}/{}", c["m"], c["t"], c["p"]),
+            name => format!("{name} {}", c["iter"]),
+        }
     }
 
     #[test]
@@ -461,10 +467,12 @@ mod tests {
         assert!(wallet.status().unwrap().unlocked);
         assert_eq!(wallet.reveal_seed(text(vault, "password")).unwrap(), text(vault, "seed"));
 
-        // The vector record is at 50,000 rounds: a new one at the default comes
-        // back, opens with the same password and holds the same wallet.
+        // The vector record is PBKDF2 at 50,000 rounds: a new one under
+        // Argon2id comes back, opens with the same password and holds the same
+        // wallet.
+        assert_eq!(stored_kdf(text(vault, "record")), "pbkdf2-sha256 50000");
         let upgraded = opened.record.expect("an upgraded record");
-        assert_eq!(stored_iter(&upgraded), 600_000);
+        assert_eq!(stored_kdf(&upgraded), "argon2id 65536/3/1");
         let again = Wallet::default();
         let reopened = again.open(text(vault, "password"), &upgraded).unwrap();
         assert!(reopened.record.is_none(), "a record at the default is not written again");
@@ -597,7 +605,7 @@ mod tests {
         let created = wallet.create("a password 12", seed, None).unwrap();
         assert_eq!(created.account.public_key, text(wallet_vector, "account_pubkey"));
         let record = created.record.unwrap();
-        assert_eq!(stored_iter(&record), 600_000);
+        assert_eq!(stored_kdf(&record), "argon2id 65536/3/1");
 
         // The current password must open the stored record.
         assert_eq!(wallet.set_password("not the password", "another password 34", &record).err().as_deref(), Some("wrong-password"));

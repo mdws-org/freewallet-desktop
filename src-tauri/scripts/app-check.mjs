@@ -407,7 +407,7 @@ function tauriScript(params) {
         Promise.resolve(migrateWalletToV2(P.walletPass, null, rebuildVaultFromV1Host)).then(function (migrated) {
           var net = require('bitcore-lib').Networks.livenet, k = walletAddressPublicKey(0, net);
           rep('legacy migrated=' + migrated + ' unlocked=' + isWalletUnlocked() + ' addr0 same=' + (!!k && require('bitcore-lib').Address(k, net).toString() === P.addrs[0])
-            + ' iter=' + readVault().crypto.iter + ' page ' + held());
+            + ' iter=' + (function (c) { return c.kdf === 'argon2id' ? 'argon2id/' + c.m + '/' + c.t + '/' + c.p : c.iter; })(readVault().crypto) + ' page ' + held());
           lockWallet();
           hostOpenWallet(P.walletPass).then(function (reason) {
             rep('legacy reopen open=' + (!reason && isWalletUnlocked()) + ' legacy copy gone=' + (ls.getItem('wallet') === null && ls.getItem('walletPassword') === null));
@@ -439,7 +439,7 @@ function tauriScript(params) {
             kinds.push(FW.WALLET_ADDRESSES.filter(function (a) { return /^[mn]/.test(a.address); }).length);
             rep('created kinds legacy,segwit,taproot,testnet segwit,testnet legacy=' + kinds.join(','));
             rep('created addresses=' + FW.WALLET_ADDRESSES.length + ' same=' + (list === P.addressList) + ' taproot same=' + (taproot === P.taproot)
-              + ' unlocked=' + isWalletUnlocked() + ' iter=' + readVault().crypto.iter + ' page ' + held());
+              + ' unlocked=' + isWalletUnlocked() + ' iter=' + (function (c) { return c.kdf === 'argon2id' ? 'argon2id/' + c.m + '/' + c.t + '/' + c.p : c.iter; })(readVault().crypto) + ' page ' + held());
             // The current password as the backup dialog checks it before replacing a wallet.
             // The second check waits for the first to be over: a check made
             // while one is under way is dropped, as a second button press is.
@@ -562,7 +562,7 @@ function tauriScript(params) {
         var answer = function (asked, isRight) {
           return asked.then(function (secret) { return isRight ? isRight(secret) : 'shown'; }, function (e) { return e; });
         };
-        rep('shell host=' + WalletHost.active + ' stored=' + readVault().crypto.iter);
+        rep('shell host=' + WalletHost.active + ' stored=' + (function (c) { return c.kdf === 'argon2id' ? 'argon2id/' + c.m + '/' + c.t + '/' + c.p : c.iter; })(readVault().crypto));
         unlockByDialog('not ' + P.walletPass, function (open, n) {
           rep('wrong password open=' + open + ' pure=' + n);
           unlockByDialog(P.walletPass, function (open, n, ms) {
@@ -607,8 +607,8 @@ function tauriScript(params) {
         });
         var afterViews = function () {
           // Store the wallet the way a pure-JS build of the page writes it, at
-          // 310,000 rounds, lock, and unlock: the shell must open the page's
-          // record and bring it to the default.
+          // 310,000 PBKDF2 rounds, lock, and unlock: the shell must open the
+          // page's record and re-key it under Argon2id.
           WalletHost.revealSeed(P.walletPass).then(function (seed) {
             var old = WalletCrypto.makeCrypto(P.walletPass, 310000);
             ls.setItem('walletVault', JSON.stringify({ v: 2, crypto: old.descriptor,
@@ -616,14 +616,19 @@ function tauriScript(params) {
           }, function (e) { rep('error no seed for the downgrade: ' + e); });
           drained(function () {
             lockWallet();
-            rep('downgraded iter=' + readVault().crypto.iter + ' locked=' + !isWalletUnlocked());
+            rep('downgraded iter=' + (function (c) { return c.kdf === 'argon2id' ? 'argon2id/' + c.m + '/' + c.t + '/' + c.p : c.iter; })(readVault().crypto) + ' locked=' + !isWalletUnlocked());
             unlockByDialog(P.walletPass, function (open, n, ms) {
-              rep('upgrade open=' + open + ' iter=' + readVault().crypto.iter + ' pure=' + n + ' addr0 same=' + (getWalletAddress(0) === addr0));
+              rep('upgrade open=' + open + ' iter=' + (function (c) { return c.kdf === 'argon2id' ? 'argon2id/' + c.m + '/' + c.t + '/' + c.p : c.iter; })(readVault().crypto) + ' pure=' + n + ' addr0 same=' + (getWalletAddress(0) === addr0));
               rep('upgrade ms=' + ms);
-              // And the other way: the page's own code opens the record the shell wrote.
+              // And the other way: the page's own code opens the record the
+              // shell wrote, from the Argon2id bytes the shell derives for it.
               WalletHost.revealSeed(P.walletPass).then(function (seed) {
-                var v = readVault(), k = WalletCrypto.verifyPassword(P.walletPass, v.crypto);
-                rep('page opens shell record=' + (!!k && WalletCrypto.decrypt(v.wallet, k) === seed && WalletCrypto.decrypt(v.keys, k) === '{}'));
+                var v = readVault();
+                return WalletCrypto.prepare(P.walletPass, v.crypto).then(function () {
+                  var k = WalletCrypto.verifyPassword(P.walletPass, v.crypto);
+                  WalletCrypto.forget();
+                  rep('page opens shell record=' + (!!k && WalletCrypto.decrypt(v.wallet, k) === seed && WalletCrypto.decrypt(v.keys, k) === '{}'));
+                });
               }, function (e) { rep('error no seed to compare: ' + e); });
               drained(function () {
                 lockWallet();
@@ -648,14 +653,40 @@ function tauriScript(params) {
               $('[name="wallet_password"]').val(P.newPass);
               $('[name="wallet_confirm_password"]').val(P.newPass);
             }, function () { return readVault().crypto.salt !== salt; }, function (changed, n) {
-              rep('change ok=' + changed + ' iter=' + readVault().crypto.iter + ' pure=' + n);
+              rep('change ok=' + changed + ' iter=' + (function (c) { return c.kdf === 'argon2id' ? 'argon2id/' + c.m + '/' + c.t + '/' + c.p : c.iter; })(readVault().crypto) + ' pure=' + n);
               lockWallet();
               unlockByDialog(P.walletPass, function (open) {
                 rep('old password open=' + open);
                 unlockByDialog(P.newPass, function (open, n) {
                   rep('new password open=' + open + ' pure=' + n + ' addr0 same=' + (getWalletAddress(0) === addr0));
-                  importKey();
+                  exportBackup();
                 });
+              });
+            });
+          });
+        };
+        var exportBackup = function () {
+          // A backup written under the shell is keyed with Argon2id by the
+          // shell's own command, and opens again only with its password.
+          var whenDerived = function (fn) {
+            var t = setInterval(function () { if (!FW.DERIVING_KEYS) { clearInterval(t); fn(); } }, 50);
+          };
+          var made = null, head = { ok: false }, res = null, wrong = null;
+          withWalletKeys([[P.backupPass, true, null]], function () {
+            try { made = WalletBackup.create(WalletBackup.collect(ls), P.backupPass, { app: backupAppVersion() }); } catch (e) { rep('error backup ' + e.message); }
+          });
+          whenDerived(function () {
+            if (made) head = WalletBackup.readHeader(made);
+            var kdf = head.ok ? head.header.kdf : null;
+            withWalletKeys([[P.backupPass, false, kdf]], function () { if (made) res = WalletBackup.open(made, P.backupPass); });
+            whenDerived(function () {
+              withWalletKeys([['not ' + P.backupPass, false, kdf]], function () { if (made) wrong = WalletBackup.open(made, 'not ' + P.backupPass); });
+              whenDerived(function () {
+                var k = kdf || {};
+                rep('shell backup v=' + (head.ok ? head.header.v : 'none') + ' kdf=' + k.kdf + '/' + k.m + '/' + k.t + '/' + k.p
+                  + ' open=' + !!(res && res.ok) + ' same=' + !!(res && res.ok && res.entries.walletVault === ls.getItem('walletVault'))
+                  + ' wrong=' + (wrong ? wrong.error : 'none'));
+                importKey();
               });
             });
           });
@@ -801,13 +832,14 @@ async function tauri(app, nwResult) {
     'private key view 1 asked=true same=true prefix=true',
     'private key view 2 asked=true same=true prefix=false',
     'downgraded iter=310000 locked=true',
-    'upgrade open=true iter=600000 pure=0 addr0 same=true',
+    'upgrade open=true iter=argon2id/65536/3/1 pure=0 addr0 same=true',
     'page opens shell record=true',
     'reopen open=true pure=0 addr0 same=true',
     'change with wrong current ok=false',
-    'change ok=true iter=600000 pure=0',
+    'change ok=true iter=argon2id/65536/3/1 pure=0',
     'old password open=false',
     'new password open=true pure=0 addr0 same=true',
+    'shell backup v=2 kdf=argon2id/65536/3/1 open=true same=true wrong=password',
     'import stored=true segwit=true bad=1 failed=false page seed=false key=false keys=0',
     'import kept=true key same=true',
     'unlocked with import page seed=false key=false keys=0',
@@ -816,10 +848,10 @@ async function tauri(app, nwResult) {
     'btcpay seed=locked',
     'btcpay off key=locked',
     'shell after reset unlocked=false autopay=false',
-    `created addresses=${r.addressList.split(',').length} same=true taproot same=true unlocked=true iter=600000 page seed=false key=false keys=0`,
+    `created addresses=${r.addressList.split(',').length} same=true taproot same=true unlocked=true iter=argon2id/65536/3/1 page seed=false key=false keys=0`,
     'created kinds legacy,segwit,taproot,testnet segwit,testnet legacy=10,10,1,10,10',
     'check password right=true wrong=false',
-    'legacy migrated=true unlocked=true addr0 same=true iter=600000 page seed=false key=false keys=0',
+    'legacy migrated=true unlocked=true addr0 same=true iter=argon2id/65536/3/1 page seed=false key=false keys=0',
     'legacy reopen open=true legacy copy gone=true',
     'removed again hasWallet=false',
     'removed legacy hasWallet=false',

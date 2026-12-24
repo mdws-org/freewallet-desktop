@@ -48,6 +48,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             kdf::derive_wallet_key,
+            kdf::derive_wallet_key_argon2id,
             wallet::vault_open,
             wallet::vault_create,
             wallet::vault_check_password,
@@ -68,6 +69,7 @@ pub fn run() {
         .plugin(test_hooks::dialog_stand_in())
         .invoke_handler(tauri::generate_handler![
             kdf::derive_wallet_key,
+            kdf::derive_wallet_key_argon2id,
             wallet::vault_open,
             wallet::vault_create,
             wallet::vault_check_password,

@@ -13,8 +13,11 @@
  * plaintext: restoring needs the backup password to open the file and the
  * wallet password to unlock the wallet afterwards.
  *
- * The kdf descriptor is covered implicitly: a changed salt or iteration count
- * derives different keys, so the verifier or the MAC rejects the file. The
+ * Under the Tauri shell the backup key is derived with Argon2id and the file
+ * says "v":2; elsewhere it is PBKDF2 and "v":1. Both are read.
+ *
+ * The kdf descriptor is covered implicitly: a changed salt or cost derives
+ * different keys, so the verifier or the MAC rejects the file. The
  * "created" and "app" fields are informational and not authenticated.
  *
  * This module has no DOM dependency so it can be tested under Node; the dialogs
@@ -34,6 +37,9 @@
 
   var FORMAT = 'freewallet-backup';
   var VERSION = 1;
+  // A file whose key is derived with Argon2id says 2, so a build that knows
+  // only PBKDF2 reports a newer format instead of invalid settings.
+  var ARGON2ID_VERSION = 2;
   var MAX_FILE_BYTES = 5 * 1024 * 1024;
 
   // The localStorage entries a backup carries, and the only ones an import
@@ -141,7 +147,7 @@
     var mk = WalletCrypto.makeCrypto(password);
     var file = {
       format: FORMAT,
-      v: VERSION,
+      v: (mk.descriptor.kdf === 'argon2id') ? ARGON2ID_VERSION : VERSION,
       created: (opts.now || new Date()).toISOString(),
       app: String(opts.app || ''),
       kdf: mk.descriptor,
@@ -157,11 +163,11 @@
     var o;
     try { o = JSON.parse(text); } catch (e) { return fail('format', 'This file is not a wallet backup'); }
     if (!isPlainObject(o) || o.format !== FORMAT) return fail('format', 'This file is not a wallet backup');
-    if (o.v !== VERSION) return fail('version', 'This backup was made by a newer or unknown version of Frogwallet (backup format ' + String(o.v) + ')');
+    if (o.v !== VERSION && o.v !== ARGON2ID_VERSION) return fail('version', 'This backup was made by a newer or unknown version of Frogwallet (backup format ' + String(o.v) + ')');
     var extra = Object.keys(o).filter(function (k) { return HEADER_FIELDS.indexOf(k) === -1; });
     if (extra.length) return fail('format', 'This backup file has fields this version does not accept: ' + extra.join(', '));
     if (typeof o.blob !== 'string' || !WalletCrypto.isV2Blob(o.blob)) return fail('format', 'This backup file has no encrypted contents');
-    if (!isPlainObject(o.kdf) || o.kdf.kdf !== 'pbkdf2-sha256' || !WalletCrypto.validParams(o.kdf))
+    if (!isPlainObject(o.kdf) || o.kdf.kdf !== ((o.v === ARGON2ID_VERSION) ? 'argon2id' : 'pbkdf2-sha256') || !WalletCrypto.validParams(o.kdf))
       return fail('format', 'This backup file has invalid key derivation settings');
     if ((o.created !== undefined && typeof o.created !== 'string') || (o.app !== undefined && typeof o.app !== 'string'))
       return fail('format', 'This backup file has an invalid header');
@@ -176,6 +182,8 @@
     var h = readHeader(text);
     if (!h.ok) return h;
     var o = h.header;
+    if (!WalletCrypto.derivable(String(password || ''), o.kdf))
+      return fail('kdf', 'This backup could not be opened: its key could not be derived here');
     var keyset = WalletCrypto.verifyPassword(String(password || ''), o.kdf);
     if (!keyset) return fail('password', 'The backup password is not correct');
     var plain = WalletCrypto.decrypt(o.blob, keyset);
@@ -231,6 +239,7 @@
   return {
     FORMAT: FORMAT,
     VERSION: VERSION,
+    ARGON2ID_VERSION: ARGON2ID_VERSION,
     MAX_FILE_BYTES: MAX_FILE_BYTES,
     BACKUP_KEYS: BACKUP_KEYS.slice(),
     WALLET_SCOPED_KEYS: WALLET_SCOPED_KEYS.slice(),

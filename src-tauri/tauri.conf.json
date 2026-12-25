@@ -20,8 +20,15 @@
     "category": "Finance",
     "copyright": "MIT",
     "icon": ["../images/frogwallet-icon.png", "../images/Frogwallet.icns"],
+    "shortDescription": "Wallet for Bitcoin and Counterparty",
+    "longDescription": "Frogwallet is a desktop wallet for Bitcoin and Counterparty. The Linux build is a beta.",
     "macOS": {
       "minimumSystemVersion": "11.0"
+    },
+    "linux": {
+      "deb": {
+        "depends": ["ca-certificates"]
+      }
     }
   },
   "plugins": {}

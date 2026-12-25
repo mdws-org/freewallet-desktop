@@ -1,0 +1,151 @@
+name: 3.0 shell
+
+# Tests and builds the Tauri shell (src-tauri) on the 3.0 branches: a Linux
+# .deb, which is a beta, and an ad-hoc signed macOS arm64 app. Nothing here
+# publishes a release.
+
+on:
+  push:
+    branches:
+      - v3
+      - 'v3-*'
+  pull_request:
+    branches:
+      - v3
+      - 'v3-*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: shell-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    name: linux-x86_64 (beta)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install the libraries Tauri links against
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config \
+            libwebkit2gtk-4.1-dev libgtk-3-dev libsoup-3.0-dev libjavascriptcoregtk-4.1-dev \
+            librsvg2-dev libssl-dev libayatana-appindicator3-dev libxdo-dev file
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Page tests
+        run: |
+          npm ci --no-audit --no-fund
+          npm test
+
+      - name: Shell tests
+        working-directory: src-tauri
+        run: cargo test --locked
+
+      - name: Build the .deb
+        working-directory: src-tauri
+        run: |
+          npm install --no-audit --no-fund --ignore-scripts
+          node scripts/stage.mjs
+          node node_modules/@tauri-apps/cli/tauri.js build --bundles deb --config gen/csp.conf.json -- --locked
+
+      - name: Verify the package
+        run: |
+          deb="$(ls src-tauri/target/release/bundle/deb/*.deb)"
+          dpkg-deb -I "$deb" | tee verification.log
+          test "$(dpkg-deb -f "$deb" Package)" = "frogwallet"
+          depends="$(dpkg-deb -f "$deb" Depends)"
+          case "$depends" in *libwebkit2gtk-4.1-0*) ;; *) echo "FAIL: no WebKitGTK dependency"; exit 1 ;; esac
+          # Without the system certificates the wallet has no trusted TLS roots.
+          case "$depends" in *ca-certificates*) ;; *) echo "FAIL: no ca-certificates dependency"; exit 1 ;; esac
+          dpkg-deb --fsys-tarfile "$deb" > package.tar
+          tar -xOf package.tar --wildcards '*usr/bin/frogwallet' > frogwallet.bin
+          test -s frogwallet.bin
+          # A test build answers the signing dialog from the environment. The package must not be one.
+          if grep -aq FW_TEST_APPROVE frogwallet.bin; then echo "FAIL: test hooks are in the package"; exit 1; fi
+          short="$(git rev-parse --short "$GITHUB_SHA")"
+          out="Frogwallet-$(dpkg-deb -f "$deb" Version)-linux-amd64-beta-${short}.deb"
+          cp "$deb" "$out"
+          sha256sum "$out" | tee -a verification.log
+          echo "OUT=$out" >> "$GITHUB_ENV"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Frogwallet-linux-amd64-beta-${{ github.sha }}
+          path: |
+            ${{ env.OUT }}
+            verification.log
+          retention-days: 30
+          if-no-files-found: error
+
+  macos:
+    name: macos-arm64
+    runs-on: macos-15
+    timeout-minutes: 60
+
+    env:
+      APP: src-tauri/target/release/bundle/macos/Frogwallet.app
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Verify runner architecture
+        run: test "$(uname -m)" = "arm64"
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Shell tests
+        working-directory: src-tauri
+        run: cargo test --locked
+
+      - name: Build the app bundle
+        working-directory: src-tauri
+        run: |
+          npm install --no-audit --no-fund --ignore-scripts
+          node scripts/stage.mjs
+          node node_modules/@tauri-apps/cli/tauri.js build --bundles app --config gen/csp.conf.json -- --locked
+
+      - name: Sign and verify the bundle
+        run: |
+          # Ad-hoc signature: enough to run on the machine that built it, not
+          # enough for Gatekeeper on a machine that downloaded it.
+          codesign --force --deep -s - "$APP"
+          bin="$APP/Contents/MacOS/frogwallet"
+          test -x "$bin"
+          test "$(lipo -archs "$bin")" = "arm64"
+          id="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Contents/Info.plist")"
+          test "$id" = "me.mdws.frogwallet"
+          if grep -aq FW_TEST_APPROVE "$bin"; then echo "FAIL: test hooks are in the bundle"; exit 1; fi
+          codesign --verify --deep --strict --verbose=2 "$APP"
+          version="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Contents/Info.plist")"
+          short="$(git rev-parse --short "$GITHUB_SHA")"
+          out="Frogwallet-${version}-arm64-${short}.zip"
+          ditto -c -k --keepParent "$APP" "$out"
+          shasum -a 256 "$out" | tee verification.log
+          echo "OUT=$out" >> "$GITHUB_ENV"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Frogwallet-macos-arm64-${{ github.sha }}
+          path: |
+            ${{ env.OUT }}
+            verification.log
+          retention-days: 30
+          if-no-files-found: error

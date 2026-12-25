@@ -40,6 +40,18 @@ node build.js
 
 `node build.js` produces an Apple Silicon bundle in `builds/osx-arm64`. `node build.js --all` also produces an Intel bundle, which this repository does not test or publish.
 
+## Frogwallet 3.0 (in development)
+
+The `v3` branch holds the next version, named Frogwallet: the same pages inside a Rust shell (Tauri v2, in `src-tauri`) that holds the wallet's secrets and reads a transaction before it signs it. It has not been released. To build it, install Rust and Node 22, then:
+
+```shell
+cd src-tauri
+npm install --ignore-scripts
+npm run build:app
+```
+
+On macOS this produces `src-tauri/target/release/bundle/macos/Frogwallet.app`. On Linux, install the WebKitGTK 4.1 development packages listed in `.github/workflows/shell.yml` and build a package with `node scripts/stage.mjs && node node_modules/@tauri-apps/cli/tauri.js build --bundles deb --config gen/csp.conf.json`. The Linux build is a beta. `cargo test --locked` in `src-tauri` runs the shell's tests and `npm test` at the top level runs the page's.
+
 ## Report a problem
 
 Open an issue on [this repository](https://github.com/mdws-org/freewallet-desktop/issues). Do not report problems with this fork to the upstream project.

@@ -514,22 +514,34 @@ pub fn vault_public_key(wallet: State<'_, Wallet>, testnet: bool, index: Option<
     wallet.public_key(testnet, index, address.as_deref())
 }
 
-/// The box the shell draws before it signs. Cancel is the button the Return
-/// key presses, so a key held down does not sign.
+/// The label of the one button that means "sign".
+const SIGN_BUTTON: &str = "Sign";
+
+/// Whether the answer to the box is a press of the Sign button. Every other
+/// answer leaves the transaction unsigned: the other two buttons, a closed
+/// window, Escape, and any result the dialog library reports for a box that
+/// went away without a button being pressed.
+#[cfg_attr(feature = "test-hooks", allow(dead_code))]
+fn pressed_sign(answer: &tauri_plugin_dialog::MessageDialogResult) -> bool {
+    matches!(answer, tauri_plugin_dialog::MessageDialogResult::Custom(label) if label == SIGN_BUTTON)
+}
+
+/// The box the shell draws before it signs. The first button is the one the
+/// Return key presses, and it does not sign, so a key held down does not sign.
+/// Sign sits in the second place of three because the dialog library reports a
+/// box that was closed as a press of its last button.
 #[cfg(not(feature = "test-hooks"))]
 fn ask_in_a_box(app: &tauri::AppHandle) -> impl Fn(&Notice) -> bool + '_ {
     use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
     move |notice: &Notice| {
-        // The first button is the default one. It says Cancel, so the answer
-        // that means "sign" is the other one.
-        let cancelled = app
+        let answer = app
             .dialog()
             .message(notice.body.clone())
             .title(notice.title.clone())
             .kind(MessageDialogKind::Warning)
-            .buttons(MessageDialogButtons::OkCancelCustom("Cancel".to_string(), "Sign".to_string()))
-            .blocking_show();
-        !cancelled
+            .buttons(MessageDialogButtons::YesNoCancelCustom("Don't sign".to_string(), SIGN_BUTTON.to_string(), "Cancel".to_string()))
+            .blocking_show_with_result();
+        pressed_sign(&answer)
     }
 }
 
@@ -557,6 +569,24 @@ pub fn vault_sign_message(app: tauri::AppHandle, wallet: State<'_, Wallet>, test
 mod tests {
     use super::*;
     use serde_json::Value;
+
+    #[test]
+    fn only_a_press_of_sign_signs() {
+        use tauri_plugin_dialog::MessageDialogResult as Answer;
+        assert!(pressed_sign(&Answer::Custom("Sign".to_string())));
+        for other in [
+            Answer::Custom("Don't sign".to_string()),
+            Answer::Custom("Cancel".to_string()),
+            Answer::Custom("sign".to_string()),
+            Answer::Custom(String::new()),
+            Answer::Cancel,
+            Answer::Ok,
+            Answer::Yes,
+            Answer::No,
+        ] {
+            assert!(!pressed_sign(&other), "{other:?} must not sign");
+        }
+    }
 
     const VECTORS: &str = include_str!("../tests/data/vault-vectors.json");
 

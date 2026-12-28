@@ -46,8 +46,14 @@ jobs:
 
       - name: Page tests
         run: |
-          npm ci --no-audit --no-fund
+          npm install --no-audit --no-fund
           npm test
+
+      - name: Stage the web app
+        working-directory: src-tauri
+        run: |
+          npm install --no-audit --no-fund --ignore-scripts
+          node scripts/stage.mjs
 
       - name: Shell tests
         working-directory: src-tauri
@@ -56,8 +62,6 @@ jobs:
       - name: Build the .deb
         working-directory: src-tauri
         run: |
-          npm install --no-audit --no-fund --ignore-scripts
-          node scripts/stage.mjs
           node node_modules/@tauri-apps/cli/tauri.js build --bundles deb --config gen/csp.conf.json -- --locked
 
       - name: Verify the package
@@ -110,6 +114,12 @@ jobs:
         with:
           node-version: '22'
 
+      - name: Stage the web app
+        working-directory: src-tauri
+        run: |
+          npm install --no-audit --no-fund --ignore-scripts
+          node scripts/stage.mjs
+
       - name: Shell tests
         working-directory: src-tauri
         run: cargo test --locked
@@ -117,8 +127,6 @@ jobs:
       - name: Build the app bundle
         working-directory: src-tauri
         run: |
-          npm install --no-audit --no-fund --ignore-scripts
-          node scripts/stage.mjs
           node node_modules/@tauri-apps/cli/tauri.js build --bundles app --config gen/csp.conf.json -- --locked
 
       - name: Sign and verify the bundle

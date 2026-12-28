@@ -75,7 +75,7 @@ const API_ORIGINS = [
 // test/shell-hosts.test.js fails when the app names a host that is neither in
 // API_ORIGINS nor here.
 export const HOSTS_NOT_FETCHED = {
-  'freewallet.io': 'links and the hardware-wallet pages open in the browser; the donation list is not requested under the shell',
+  'freewallet.io': 'links and the hardware-wallet pages open in the browser',
   'github.com': 'links opened in the browser, and comments',
   'coindaddy.io': 'links opened in the browser',
   'counterparty.io': 'links opened in the browser',

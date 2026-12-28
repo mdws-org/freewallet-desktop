@@ -20,7 +20,8 @@ body {
 }
 
 body:before {
-    background-image: url('../images/logo.png');
+    background-image: url('../images/frogwallet-logo.png');
+    background-size: 500px auto;
     background-repeat: no-repeat;
     background-position: center center;
     display: block; 
@@ -687,6 +688,12 @@ li.history-list-received .history-list-amount {
 }
 .address-list-address {
     font-style: italic;
+}
+.address-list-exposed {
+    font-size: 11px;
+    opacity: 0.75;
+    margin-bottom: 3px;
+    cursor: help;
 }
 .address-list-amount {
     display: inline-block;

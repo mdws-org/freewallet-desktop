@@ -1,11 +1,16 @@
-//! The wallet's password stretching, PBKDF2-HMAC-SHA256.
+//! Password stretching for the page: PBKDF2-HMAC-SHA256 and Argon2id.
 //!
 //! The page has no native PBKDF2 under this shell, and the JavaScript one takes
 //! seconds at the round count the wallet uses. The page sends the password, the
 //! stored salt and the stored round count; this returns the 96 derived bytes as
 //! hex, the same bytes js/wallet-crypto.js derives itself (32 for the AES key,
 //! 32 for the MAC key, 32 for the verifier source).
+//!
+//! The page has no Argon2id at all. For a backup file's key it sends the
+//! password, the salt and the cost, and gets the same 96 bytes from the
+//! derivation the wallet record uses (vault::derive_bytes).
 
+use crate::vault;
 use pbkdf2::pbkdf2_hmac;
 use sha2::Sha256;
 
@@ -41,9 +46,22 @@ pub fn derive(password: &str, salt_hex: &str, iterations: u32) -> Result<String,
     Ok(to_hex(&out))
 }
 
+/// The Argon2id bytes as lowercase hex, or an error naming the rejected input.
+pub fn derive_argon2id(password: &str, salt_hex: &str, memory_kib: u32, passes: u32, lanes: u32) -> Result<String, &'static str> {
+    let kdf = vault::argon2id_cost(memory_kib, passes, lanes).ok_or("cost")?;
+    let salt = from_hex(salt_hex).filter(|s| s.len() == SALT_BYTES).ok_or("salt")?;
+    let out = vault::derive_bytes(password, &salt, kdf).map_err(|_| "cost")?;
+    Ok(to_hex(out.as_slice()))
+}
+
 #[tauri::command(async)]
 pub fn derive_wallet_key(password: String, salt_hex: String, iterations: u32) -> Result<String, String> {
     derive(&password, &salt_hex, iterations).map_err(str::to_string)
+}
+
+#[tauri::command(async)]
+pub fn derive_wallet_key_argon2id(password: String, salt_hex: String, memory_kib: u32, passes: u32, lanes: u32) -> Result<String, String> {
+    derive_argon2id(&password, &salt_hex, memory_kib, passes, lanes).map_err(str::to_string)
 }
 
 #[cfg(test)]
@@ -101,5 +119,33 @@ mod tests {
         assert_eq!(derive("x", &format!("{salt}00"), 50_000), Err("salt"));
         assert!(derive("x", salt, 50_000).is_ok());
         assert!(derive("x", salt, 2_000_000).is_ok());
+    }
+
+    #[test]
+    fn argon2id_bytes_match_the_reference_library() {
+        use sha2::Digest;
+        let v: serde_json::Value = serde_json::from_str(include_str!("../tests/data/argon2-vectors.json")).unwrap();
+        for case in v["cases"].as_array().unwrap() {
+            let n = |f: &str| case[f].as_u64().unwrap() as u32;
+            let s = |f: &str| case[f].as_str().unwrap();
+            let out = derive_argon2id(s("password"), s("salt"), n("m"), n("t"), n("p")).unwrap();
+            assert_eq!(out.len(), 192);
+            assert_eq!(&out[0..64], s("enc"), "{}", s("name"));
+            assert_eq!(&out[64..128], s("mac"), "{}", s("name"));
+            assert_eq!(to_hex(&Sha256::digest(from_hex(&out[128..]).unwrap())), s("verifier"), "{}", s("name"));
+        }
+    }
+
+    #[test]
+    fn refuses_argon2id_costs_and_salts_a_record_could_not_hold() {
+        let salt = "000102030405060708090a0b0c0d0e0f";
+        assert_eq!(derive_argon2id("x", salt, 19_455, 2, 1), Err("cost"));
+        assert_eq!(derive_argon2id("x", salt, 1_048_577, 2, 1), Err("cost"));
+        assert_eq!(derive_argon2id("x", salt, 19_456, 0, 1), Err("cost"));
+        assert_eq!(derive_argon2id("x", salt, 19_456, 17, 1), Err("cost"));
+        assert_eq!(derive_argon2id("x", salt, 19_456, 2, 0), Err("cost"));
+        assert_eq!(derive_argon2id("x", salt, 19_456, 2, 5), Err("cost"));
+        assert_eq!(derive_argon2id("x", "0001", 19_456, 2, 1), Err("salt"));
+        assert!(derive_argon2id("x", salt, 19_456, 2, 1).is_ok());
     }
 }

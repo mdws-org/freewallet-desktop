@@ -2,6 +2,24 @@
 
 Releases of this fork. Upstream is jdogresorg/freewallet-desktop; its releases are merged in as noted below.
 
+## 3.0.0 - unreleased
+
+3.0 is a new application named Frogwallet. The wallet's pages run inside a Rust shell (Tauri) in place of NW.js, and the wallet's secrets live in the shell. The 2.x line keeps the FreeWallet name. Frogwallet stores its data separately from FreeWallet: to move a wallet, restore it from its passphrase or from a 2.x backup file.
+
+- The passphrase and the private keys are held by the Rust shell and are never given to the page. The page asks the shell for addresses, signatures and encrypted records.
+- The shell signs whole transactions, never a bare digest. Before it signs, it reads the transaction: every input must spend an output of the signing address, the Counterparty data must be a message type it knows, and every output must be a payment, data, or change to the source address. A fee over 0.01 BTC or over 1,000 satoshis per virtual byte is refused.
+- A dialog drawn by the shell shows what will be signed (the source, the Counterparty message, each bitcoin payment, the fee and the change) and nothing is signed until it is answered. A send shows its asset, quantity, recipient and memo as read from the transaction. Other message types are shown by name. The dialog has three buttons, "Don't sign", "Sign" and "Cancel": the Return key presses "Don't sign", and only a press of "Sign" signs.
+- Sign Message shows the address and the text in the same kind of dialog before signing.
+- Auto-BTCpay has two limits, set when it is enabled: the most for one payment (0.01 BTC by default) and the most in 24 hours (0.05 BTC by default), each counting the payment and its fee. A locked wallet signs only a BTCpay inside those limits. An order match over the limits waits to be paid by hand.
+- Showing a private key or the passphrase asks for the wallet password every time.
+- The wallet key and the backup key are derived with Argon2id (64 MiB, 3 passes). A wallet stored under PBKDF2 is re-saved under Argon2id at its next unlock. A backup written by 3.0 cannot be opened by 2.x; a 2.x backup opens in 3.0.
+- The address list marks an address whose public key is visible (a Taproot address, an address that has sent, an address that signed a message here), and the add-address and Sign Message dialogs say when an action will show a key.
+- The donation code is removed: the setting, the list of causes, the Donate button and the bounty panel.
+- The shell connects only over HTTPS and only to a fixed list of hosts.
+- The transaction is signed exactly as the Counterparty API composed it. 2.x rebuilt some transactions before signing (version 1, final sequence numbers).
+- Not signed under the shell: the P2SH data encoding, a Taproot envelope funded from a legacy address, and a Counterparty message type the wallet does not know.
+- Platforms: macOS on Apple Silicon. A Linux `.deb` is built by CI as a beta. There is no Windows build.
+
 ## 2.2.2 - unreleased
 
 - The Bitcoin balance lookup no longer falls back to the CoinDaddy indexd server, which was reached over plain HTTP and so sent the address unencrypted. The three HTTPS sources (BlockCypher, Blockstream, chain.so) remain, tried in that order.

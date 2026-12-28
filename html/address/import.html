@@ -44,17 +44,16 @@ $(document).ready(function(){
         if(errors.length){
             dialogMessage('<i class="fa fa-lg fa-fw fa-exclamation-circle"></i> Error(s)', errors.join('<br/>') );
         } else {
-            var keys = String(vals.privateKeys).split("\n"),
-                bad   = 0;
-            keys.forEach(function(key){
-                key  = String(key).trim();
-                addr = addWalletPrivkey(key);
-                if(!addr)
-                    bad++;
+            var keys = String(vals.privateKeys).split("\n").map(function(key){ return String(key).trim(); });
+            importPrivateKeys(keys, function(bad, failed){
+                dialogClose('dialog-import-privkey');
+                if(failed){
+                    dialogMessage(null, 'A private key could not be saved (' + failed + '). Unlock the wallet and import it again.', true);
+                    return;
+                }
+                // Display status message to users
+                dialogMessage('<i class="fa fa-lg fa-fw fa-info-circle"></i> Private Keys Imported', 'Added ' + (keys.length - bad) + ' private keys to your wallet and ignored ' + bad + ' invalid private keys');
             });
-            // Display status message to users
-            dialogClose('dialog-import-privkey');
-            dialogMessage('<i class="fa fa-lg fa-fw fa-info-circle"></i> Private Keys Imported', 'Added ' + (keys.length - bad) + ' private keys to your wallet and ignored ' + bad + ' invalid private keys');
         }
     });
 

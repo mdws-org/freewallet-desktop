@@ -299,9 +299,9 @@ test('signEnvelopeReveal signs the script path with the source key and checks ev
   assert.throws(() => T.signEnvelopeReveal({ ...env, envelopeScript: '51' + env.envelopeScript.slice(2) }, WIF, 'testnet'), /expected form/);
 });
 
-test('signEnvelopeReveal follows the envelope output when checkDonate inserts a donation output into the commit', () => {
+test('signEnvelopeReveal follows the envelope output when another output sits between it and the change', () => {
   const env = envelopeFixture('p2wpkh');
-  // checkDonate adds the donation output and moves the change back to last: [envelope, donation, change]
+  // [envelope, extra output, change]
   const commit = L.Transaction.fromHex(env.commitHex);
   const change = commit.outs.pop();
   commit.addOutput(own.p2pkh, 5000);

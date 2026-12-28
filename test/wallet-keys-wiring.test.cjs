@@ -145,10 +145,8 @@ test('no page code outside the password functions reads the seed or the record k
         const reads = body.search(/getWallet\(\)|ss\.getItem\('(?:wallet|btcpayWallet)'\)|FW\.WALLET_KEYS|FW\.WALLET_ENCKEY/);
         assert.ok(reads === -1 || gate < reads, name + ' reads a secret before its shell branch');
     }
-    for (const name of ['removeWalletAddress', 'addWalletPrivkey']) {
-        const body = appFunction(name);
-        const gate = body.indexOf('if(WalletHost.active){');
-        assert.notEqual(gate, -1, name + ' has no shell branch');
-        assert.ok(gate < body.indexOf('persistWallet('), name + ' writes the record itself under the shell');
-    }
+    const remove = appFunction('removeWalletAddress');
+    const gate = remove.indexOf('if(WalletHost.active){');
+    assert.notEqual(gate, -1, 'removeWalletAddress has no shell branch');
+    assert.ok(gate < remove.indexOf('persistWallet('), 'removeWalletAddress writes the record itself under the shell');
 });

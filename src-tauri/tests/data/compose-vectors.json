@@ -1,0 +1,2082 @@
+{
+ "api": "https://api.counterparty.io:4000",
+ "version": "11.6.0",
+ "network": "mainnet",
+ "height": 981349,
+ "made": "2026-12-23",
+ "cases": [
+  {
+   "id": "send-xcp-p2pkh-to-p2pkh",
+   "source_kind": "p2pkh",
+   "source": "1HpLttkqSG28MexMJNKmFgeBcz95wGeUMb",
+   "endpoint": "send",
+   "request": {
+    "destination": "1BvBMSEYstWetqTFn5Au4m4GFg7xJaNVN2",
+    "asset": "XCP",
+    "quantity": 123456789
+   },
+   "result": {
+    "rawtransaction": "02000000019fde7143417c99fba1a024c77fd03ea2f89a10834ae074e02e2e9eca9dd71da10000000000ffffffff020000000000000000296a27d30bd17b59412887a914ba47c717257cb9f70f13c73351a2172592d47a9a2cbc58cce66b63f2d884260000000000001976a914b8762b851f4ac8e647eccdbd9e0c41466ce7e31288ac00000000",
+    "btc_in": 10860,
+    "btc_out": 0,
+    "btc_change": 9860,
+    "btc_fee": 1000,
+    "data": "434e5452505254590284011a075bcd15550177bff20c60e522dfaa3350c39b030a5d004e839a40",
+    "lock_scripts": [
+     "76a914b8762b851f4ac8e647eccdbd9e0c41466ce7e31288ac"
+    ],
+    "inputs_values": [
+     10860
+    ],
+    "signed_tx_estimated_size": {
+     "vsize": 242,
+     "adjusted_vsize": 242,
+     "sigops_count": 4
+    },
+    "psbt": "cHNidP8BAIcCAAAAAZ/ecUNBfJn7oaAkx3/QPqL4mhCDSuB04C4unsqd1x2hAAAAAAD/////AgAAAAAAAAAAKWon0wvRe1lBKIepFLpHxxclfLn3DxPHM1GiFyWS1HqaLLxYzOZrY/LYhCYAAAAAAAAZdqkUuHYrhR9KyOZH7M29ngxBRmzn4xKIrAAAAAAAAAAA",
+    "params": {
+     "source": "1HpLttkqSG28MexMJNKmFgeBcz95wGeUMb",
+     "destination": "1BvBMSEYstWetqTFn5Au4m4GFg7xJaNVN2",
+     "asset": "XCP",
+     "quantity": 123456789,
+     "memo": null,
+     "memo_is_hex": false,
+     "use_enhanced_send": true,
+     "no_dispense": false,
+     "skip_validation": true,
+     "asset_info": {
+      "asset_longname": null,
+      "description": "The Counterparty protocol native currency",
+      "issuer": null,
+      "divisible": true,
+      "locked": true,
+      "owner": null
+     },
+     "quantity_normalized": "1.23456789"
+    },
+    "name": "send"
+   }
+  },
+  {
+   "id": "send-xcp-p2pkh-to-p2sh",
+   "source_kind": "p2pkh",
+   "source": "1HpLttkqSG28MexMJNKmFgeBcz95wGeUMb",
+   "endpoint": "send",
+   "request": {
+    "destination": "3J98t1WpEZ73CNmQviecrnyiWrnqRhWNLy",
+    "asset": "XCP",
+    "quantity": 123456789
+   },
+   "result": {
+    "rawtransaction": "02000000019fde7143417c99fba1a024c77fd03ea2f89a10834ae074e02e2e9eca9dd71da10000000000ffffffff020000000000000000296a27d30bd17b59412887a914ba47c717257cb9f4ccde9759e1fabc3b0fe18e4a9b70e3fe9a1e7fa3d884260000000000001976a914b8762b851f4ac8e647eccdbd9e0c41466ce7e31288ac00000000",
+    "btc_in": 10860,
+    "btc_out": 0,
+    "btc_change": 9860,
+    "btc_fee": 1000,
+    "data": "434e5452505254590284011a075bcd155502b472a266d0bd89c13706a4132ccfb16f7c3b9fcb40",
+    "lock_scripts": [
+     "76a914b8762b851f4ac8e647eccdbd9e0c41466ce7e31288ac"
+    ],
+    "inputs_values": [
+     10860
+    ],
+    "signed_tx_estimated_size": {
+     "vsize": 242,
+     "adjusted_vsize": 242,
+     "sigops_count": 4
+    },
+    "psbt": "cHNidP8BAIcCAAAAAZ/ecUNBfJn7oaAkx3/QPqL4mhCDSuB04C4unsqd1x2hAAAAAAD/////AgAAAAAAAAAAKWon0wvRe1lBKIepFLpHxxclfLn0zN6XWeH6vDsP4Y5Km3Dj/poef6PYhCYAAAAAAAAZdqkUuHYrhR9KyOZH7M29ngxBRmzn4xKIrAAAAAAAAAAA",
+    "params": {
+     "source": "1HpLttkqSG28MexMJNKmFgeBcz95wGeUMb",
+     "destination": "3J98t1WpEZ73CNmQviecrnyiWrnqRhWNLy",
+     "asset": "XCP",
+     "quantity": 123456789,
+     "memo": null,
+     "memo_is_hex": false,
+     "use_enhanced_send": true,
+     "no_dispense": false,
+     "skip_validation": true,
+     "asset_info": {
+      "asset_longname": null,
+      "description": "The Counterparty protocol native currency",
+      "issuer": null,
+      "divisible": true,
+      "locked": true,
+      "owner": null
+     },
+     "quantity_normalized": "1.23456789"
+    },
+    "name": "send"
+   }
+  },
+  {
+   "id": "send-xcp-p2pkh-to-p2wpkh",
+   "source_kind": "p2pkh",
+   "source": "1HpLttkqSG28MexMJNKmFgeBcz95wGeUMb",
+   "endpoint": "send",
+   "request": {
+    "destination": "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4",
+    "asset": "XCP",
+    "quantity": 123456789
+   },
+   "result": {
+    "rawtransaction": "02000000019fde7143417c99fba1a024c77fd03ea2f89a10834ae074e02e2e9eca9dd71da10000000000ffffffff0200000000000000002a6a28d30bd17b59412887a914ba47c717257cbaf578d92b49d95ea46cecb3be45f26ee132c5d4a3534e9184260000000000001976a914b8762b851f4ac8e647eccdbd9e0c41466ce7e31288ac00000000",
+    "btc_in": 10860,
+    "btc_out": 0,
+    "btc_change": 9860,
+    "btc_fee": 1000,
+    "data": "434e5452505254590284011a075bcd15560300751e76e8199196d454941c45d1b3a323f1433bd640",
+    "lock_scripts": [
+     "76a914b8762b851f4ac8e647eccdbd9e0c41466ce7e31288ac"
+    ],
+    "inputs_values": [
+     10860
+    ],
+    "signed_tx_estimated_size": {
+     "vsize": 243,
+     "adjusted_vsize": 243,
+     "sigops_count": 4
+    },
+    "psbt": "cHNidP8BAIgCAAAAAZ/ecUNBfJn7oaAkx3/QPqL4mhCDSuB04C4unsqd1x2hAAAAAAD/////AgAAAAAAAAAAKmoo0wvRe1lBKIepFLpHxxclfLr1eNkrSdlepGzss75F8m7hMsXUo1NOkYQmAAAAAAAAGXapFLh2K4UfSsjmR+zNvZ4MQUZs5+MSiKwAAAAAAAAAAA==",
+    "params": {
+     "source": "1HpLttkqSG28MexMJNKmFgeBcz95wGeUMb",
+     "destination": "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4",
+     "asset": "XCP",
+     "quantity": 123456789,
+     "memo": null,
+     "memo_is_hex": false,
+     "use_enhanced_send": true,
+     "no_dispense": false,
+     "skip_validation": true,
+     "asset_info": {
+      "asset_longname": null,
+      "description": "The Counterparty protocol native currency",
+      "issuer": null,
+      "divisible": true,
+      "locked": true,
+      "owner": null
+     },
+     "quantity_normalized": "1.23456789"
+    },
+    "name": "send"
+   }
+  },
+  {
+   "id": "send-xcp-p2pkh-to-p2tr",
+   "source_kind": "p2pkh",
+   "source": "1HpLttkqSG28MexMJNKmFgeBcz95wGeUMb",
+   "endpoint": "send",
+   "request": {
+    "destination": "bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqzk5jj0",
+    "asset": "XCP",
+    "quantity": 123456789
+   },
+   "result": {
+    "rawtransaction": "02000000019fde7143417c99fba1a024c77fd03ea2f89a10834ae074e02e2e9eca9dd71da10000000000ffffffff020000000000000000376a35d30bd17b59412887a914ba47c717257cb4d47bad4c815739cc26834b7ff9d52a9c16ed22e2f3640af040a86bc424b55bdeb6baec6484260000000000001976a914b8762b851f4ac8e647eccdbd9e0c41466ce7e31288ac00000000",
+    "btc_in": 10860,
+    "btc_out": 0,
+    "btc_change": 9860,
+    "btc_fee": 1000,
+    "data": "434e5452505254590284011a075bcd155822030179be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f8179840",
+    "lock_scripts": [
+     "76a914b8762b851f4ac8e647eccdbd9e0c41466ce7e31288ac"
+    ],
+    "inputs_values": [
+     10860
+    ],
+    "signed_tx_estimated_size": {
+     "vsize": 256,
+     "adjusted_vsize": 256,
+     "sigops_count": 4
+    },
+    "psbt": "cHNidP8BAJUCAAAAAZ/ecUNBfJn7oaAkx3/QPqL4mhCDSuB04C4unsqd1x2hAAAAAAD/////AgAAAAAAAAAAN2o10wvRe1lBKIepFLpHxxclfLTUe61MgVc5zCaDS3/51SqcFu0i4vNkCvBAqGvEJLVb3ra67GSEJgAAAAAAABl2qRS4diuFH0rI5kfszb2eDEFGbOfjEoisAAAAAAAAAAA=",
+    "params": {
+     "source": "1HpLttkqSG28MexMJNKmFgeBcz95wGeUMb",
+     "destination": "bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqzk5jj0",
+     "asset": "XCP",
+     "quantity": 123456789,
+     "memo": null,
+     "memo_is_hex": false,
+     "use_enhanced_send": true,
+     "no_dispense": false,
+     "skip_validation": true,
+     "asset_info": {
+      "asset_longname": null,
+      "description": "The Counterparty protocol native currency",
+      "issuer": null,
+      "divisible": true,
+      "locked": true,
+      "owner": null
+     },
+     "quantity_normalized": "1.23456789"
+    },
+    "name": "send"
+   }
+  },
+  {
+   "id": "send-xcp-p2wpkh-to-p2pkh",
+   "source_kind": "p2wpkh",
+   "source": "bc1qpsh6h93nj06hrafuk3m8fnhrp9fk8phyfhnsgf",
+   "endpoint": "send",
+   "request": {
+    "destination": "1BvBMSEYstWetqTFn5Au4m4GFg7xJaNVN2",
+    "asset": "XCP",
+    "quantity": 123456789
+   },
+   "result": {
+    "rawtransaction": "02000000010a389537181ef10eb8fc11831c9bf3aa2b350b778590cb47239c3929c3c1a0180100000000ffffffff020000000000000000296a276a357a0d18cf6c3e67e9665f1889a830ae0c0a5a620e6d119dab6b85d9cf570c1cc3da1b0d19998a721c00000000001600140c2fab963393f571f53cb47674cee309536386e400000000",
+    "btc_in": 1865330,
+    "btc_out": 0,
+    "btc_change": 1864330,
+    "btc_fee": 1000,
+    "data": "434e5452505254590284011a075bcd15550177bff20c60e522dfaa3350c39b030a5d004e839a40",
+    "lock_scripts": [
+     "00140c2fab963393f571f53cb47674cee309536386e4"
+    ],
+    "inputs_values": [
+     1865330
+    ],
+    "signed_tx_estimated_size": {
+     "vsize": 160,
+     "adjusted_vsize": 160,
+     "sigops_count": 1
+    },
+    "psbt": "cHNidP8BAIQCAAAAAQo4lTcYHvEOuPwRgxyb86orNQt3hZDLRyOcOSnDwaAYAQAAAAD/////AgAAAAAAAAAAKWonajV6DRjPbD5n6WZfGImoMK4MClpiDm0RnatrhdnPVwwcw9obDRmZinIcAAAAAAAWABQML6uWM5P1cfU8tHZ0zuMJU2OG5AAAAAAAAAAA",
+    "params": {
+     "source": "bc1qpsh6h93nj06hrafuk3m8fnhrp9fk8phyfhnsgf",
+     "destination": "1BvBMSEYstWetqTFn5Au4m4GFg7xJaNVN2",
+     "asset": "XCP",
+     "quantity": 123456789,
+     "memo": null,
+     "memo_is_hex": false,
+     "use_enhanced_send": true,
+     "no_dispense": false,
+     "skip_validation": true,
+     "asset_info": {
+      "asset_longname": null,
+      "description": "The Counterparty protocol native currency",
+      "issuer": null,
+      "divisible": true,
+      "locked": true,
+      "owner": null
+     },
+     "quantity_normalized": "1.23456789"
+    },
+    "name": "send"
+   }
+  },
+  {
+   "id": "send-xcp-p2wpkh-to-p2sh",
+   "source_kind": "p2wpkh",
+   "source": "bc1qpsh6h93nj06hrafuk3m8fnhrp9fk8phyfhnsgf",
+   "endpoint": "send",
+   "request": {
+    "destination": "3J98t1WpEZ73CNmQviecrnyiWrnqRhWNLy",
+    "asset": "XCP",
+    "quantity": 123456789
+   },
+   "result": {
+    "rawtransaction": "02000000010a389537181ef10eb8fc11831c9bf3aa2b350b778590cb47239c3929c3c1a0180100000000ffffffff020000000000000000296a276a357a0d18cf6c3e67e9665f1889a830ae0fc9973264dd4936b5f6b02d1fe0c0a7f1a66e1148998a721c00000000001600140c2fab963393f571f53cb47674cee309536386e400000000",
+    "btc_in": 1865330,
+    "btc_out": 0,
+    "btc_change": 1864330,
+    "btc_fee": 1000,
+    "data": "434e5452505254590284011a075bcd155502b472a266d0bd89c13706a4132ccfb16f7c3b9fcb40",
+    "lock_scripts": [
+     "00140c2fab963393f571f53cb47674cee309536386e4"
+    ],
+    "inputs_values": [
+     1865330
+    ],
+    "signed_tx_estimated_size": {
+     "vsize": 160,
+     "adjusted_vsize": 160,
+     "sigops_count": 1
+    },
+    "psbt": "cHNidP8BAIQCAAAAAQo4lTcYHvEOuPwRgxyb86orNQt3hZDLRyOcOSnDwaAYAQAAAAD/////AgAAAAAAAAAAKWonajV6DRjPbD5n6WZfGImoMK4PyZcyZN1JNrX2sC0f4MCn8aZuEUiZinIcAAAAAAAWABQML6uWM5P1cfU8tHZ0zuMJU2OG5AAAAAAAAAAA",
+    "params": {
+     "source": "bc1qpsh6h93nj06hrafuk3m8fnhrp9fk8phyfhnsgf",
+     "destination": "3J98t1WpEZ73CNmQviecrnyiWrnqRhWNLy",
+     "asset": "XCP",
+     "quantity": 123456789,
+     "memo": null,
+     "memo_is_hex": false,
+     "use_enhanced_send": true,
+     "no_dispense": false,
+     "skip_validation": true,
+     "asset_info": {
+      "asset_longname": null,
+      "description": "The Counterparty protocol native currency",
+      "issuer": null,
+      "divisible": true,
+      "locked": true,
+      "owner": null
+     },
+     "quantity_normalized": "1.23456789"
+    },
+    "name": "send"
+   }
+  },
+  {
+   "id": "send-xcp-p2wpkh-to-p2wpkh",
+   "source_kind": "p2wpkh",
+   "source": "bc1qpsh6h93nj06hrafuk3m8fnhrp9fk8phyfhnsgf",
+   "endpoint": "send",
+   "request": {
+    "destination": "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4",
+    "asset": "XCP",
+    "quantity": 123456789
+   },
+   "result": {
+    "rawtransaction": "02000000010a389537181ef10eb8fc11831c9bf3aa2b350b778590cb47239c3929c3c1a0180100000000ffffffff0200000000000000002a6a286a357a0d18cf6c3e67e9665f1889a830ad0e7d908e74e5ed2ee215e21d1089dea53df9a4cdb80fae8a721c00000000001600140c2fab963393f571f53cb47674cee309536386e400000000",
+    "btc_in": 1865330,
+    "btc_out": 0,
+    "btc_change": 1864330,
+    "btc_fee": 1000,
+    "data": "434e5452505254590284011a075bcd15560300751e76e8199196d454941c45d1b3a323f1433bd640",
+    "lock_scripts": [
+     "00140c2fab963393f571f53cb47674cee309536386e4"
+    ],
+    "inputs_values": [
+     1865330
+    ],
+    "signed_tx_estimated_size": {
+     "vsize": 161,
+     "adjusted_vsize": 161,
+     "sigops_count": 1
+    },
+    "psbt": "cHNidP8BAIUCAAAAAQo4lTcYHvEOuPwRgxyb86orNQt3hZDLRyOcOSnDwaAYAQAAAAD/////AgAAAAAAAAAAKmooajV6DRjPbD5n6WZfGImoMK0OfZCOdOXtLuIV4h0Qid6lPfmkzbgPropyHAAAAAAAFgAUDC+rljOT9XH1PLR2dM7jCVNjhuQAAAAAAAAAAA==",
+    "params": {
+     "source": "bc1qpsh6h93nj06hrafuk3m8fnhrp9fk8phyfhnsgf",
+     "destination": "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4",
+     "asset": "XCP",
+     "quantity": 123456789,
+     "memo": null,
+     "memo_is_hex": false,
+     "use_enhanced_send": true,
+     "no_dispense": false,
+     "skip_validation": true,
+     "asset_info": {
+      "asset_longname": null,
+      "description": "The Counterparty protocol native currency",
+      "issuer": null,
+      "divisible": true,
+      "locked": true,
+      "owner": null
+     },
+     "quantity_normalized": "1.23456789"
+    },
+    "name": "send"
+   }
+  },
+  {
+   "id": "send-xcp-p2wpkh-to-p2tr",
+   "source_kind": "p2wpkh",
+   "source": "bc1qpsh6h93nj06hrafuk3m8fnhrp9fk8phyfhnsgf",
+   "endpoint": "send",
+   "request": {
+    "destination": "bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqzk5jj0",
+    "asset": "XCP",
+    "quantity": 123456789
+   },
+   "result": {
+    "rawtransaction": "02000000010a389537181ef10eb8fc11831c9bf3aa2b350b778590cb47239c3929c3c1a0180100000000ffffffff020000000000000000376a356a357a0d18cf6c3e67e9665f1889a830a32f7ee4e9bc6b8a46a87a1adcacae9ad819d1528c182535d04984c6ae162932cbc03405e68a721c00000000001600140c2fab963393f571f53cb47674cee309536386e400000000",
+    "btc_in": 1865330,
+    "btc_out": 0,
+    "btc_change": 1864330,
+    "btc_fee": 1000,
+    "data": "434e5452505254590284011a075bcd155822030179be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f8179840",
+    "lock_scripts": [
+     "00140c2fab963393f571f53cb47674cee309536386e4"
+    ],
+    "inputs_values": [
+     1865330
+    ],
+    "signed_tx_estimated_size": {
+     "vsize": 174,
+     "adjusted_vsize": 174,
+     "sigops_count": 1
+    },
+    "psbt": "cHNidP8BAJICAAAAAQo4lTcYHvEOuPwRgxyb86orNQt3hZDLRyOcOSnDwaAYAQAAAAD/////AgAAAAAAAAAAN2o1ajV6DRjPbD5n6WZfGImoMKMvfuTpvGuKRqh6GtysrprYGdFSjBglNdBJhMauFikyy8A0BeaKchwAAAAAABYAFAwvq5Yzk/Vx9Ty0dnTO4wlTY4bkAAAAAAAAAAA=",
+    "params": {
+     "source": "bc1qpsh6h93nj06hrafuk3m8fnhrp9fk8phyfhnsgf",
+     "destination": "bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqzk5jj0",
+     "asset": "XCP",
+     "quantity": 123456789,
+     "memo": null,
+     "memo_is_hex": false,
+     "use_enhanced_send": true,
+     "no_dispense": false,
+     "skip_validation": true,
+     "asset_info": {
+      "asset_longname": null,
+      "description": "The Counterparty protocol native currency",
+      "issuer": null,
+      "divisible": true,
+      "locked": true,
+      "owner": null
+     },
+     "quantity_normalized": "1.23456789"
+    },
+    "name": "send"
+   }
+  },
+  {
+   "id": "send-xcp-p2tr-to-p2pkh",
+   "source_kind": "p2tr",
+   "source": "bc1psy4gpmc6gduk4pxsp72un74hzldg0vaxs9xfj789xes35w25aa3q3plrwp",
+   "endpoint": "send",
+   "request": {
+    "destination": "1BvBMSEYstWetqTFn5Au4m4GFg7xJaNVN2",
+    "asset": "XCP",
+    "quantity": 123456789
+   },
+   "result": {
+    "rawtransaction": "0200000001650b989b996d9c7e6fb693d0b70f8ec2c4fd39179012f1c42c874f9b1e1eac580100000000ffffffff020000000000000000296a278526eb8712b60f6e7916c849818f59a67e3ec52f471869b6c2bdff54443f382d5c13cb564f47b8ac58000000000000225120812a80ef1a43796a84d00f95c9fab717da87b3a6814c9978e536611a3954ef6200000000",
+    "btc_in": 23700,
+    "btc_out": 0,
+    "btc_change": 22700,
+    "btc_fee": 1000,
+    "data": "434e5452505254590284011a075bcd15550177bff20c60e522dfaa3350c39b030a5d004e839a40",
+    "lock_scripts": [
+     "5120812a80ef1a43796a84d00f95c9fab717da87b3a6814c9978e536611a3954ef62"
+    ],
+    "inputs_values": [
+     23700
+    ],
+    "signed_tx_estimated_size": {
+     "vsize": 162,
+     "adjusted_vsize": 162,
+     "sigops_count": 0
+    },
+    "psbt": "cHNidP8BAJACAAAAAWULmJuZbZx+b7aT0LcPjsLE/TkXkBLxxCyHT5seHqxYAQAAAAD/////AgAAAAAAAAAAKWonhSbrhxK2D255FshJgY9Zpn4+xS9HGGm2wr3/VEQ/OC1cE8tWT0e4rFgAAAAAAAAiUSCBKoDvGkN5aoTQD5XJ+rcX2oezpoFMmXjlNmEaOVTvYgAAAAAAAAAA",
+    "params": {
+     "source": "bc1psy4gpmc6gduk4pxsp72un74hzldg0vaxs9xfj789xes35w25aa3q3plrwp",
+     "destination": "1BvBMSEYstWetqTFn5Au4m4GFg7xJaNVN2",
+     "asset": "XCP",
+     "quantity": 123456789,
+     "memo": null,
+     "memo_is_hex": false,
+     "use_enhanced_send": true,
+     "no_dispense": false,
+     "skip_validation": true,
+     "asset_info": {
+      "asset_longname": null,
+      "description": "The Counterparty protocol native currency",
+      "issuer": null,
+      "divisible": true,
+      "locked": true,
+      "owner": null
+     },
+     "quantity_normalized": "1.23456789"
+    },
+    "name": "send"
+   }
+  },
+  {
+   "id": "send-xcp-p2tr-to-p2sh",
+   "source_kind": "p2tr",
+   "source": "bc1psy4gpmc6gduk4pxsp72un74hzldg0vaxs9xfj789xes35w25aa3q3plrwp",
+   "endpoint": "send",
+   "request": {
+    "destination": "3J98t1WpEZ73CNmQviecrnyiWrnqRhWNLy",
+    "asset": "XCP",
+    "quantity": 123456789
+   },
+   "result": {
+    "rawtransaction": "0200000001650b989b996d9c7e6fb693d0b70f8ec2c4fd39179012f1c42c874f9b1e1eac580100000000ffffffff020000000000000000296a278526eb8712b60f6e7916c849818f59a67e3d06e21772d9ee69a36261b0ef8fe1e721b7235316b8ac58000000000000225120812a80ef1a43796a84d00f95c9fab717da87b3a6814c9978e536611a3954ef6200000000",
+    "btc_in": 23700,
+    "btc_out": 0,
+    "btc_change": 22700,
+    "btc_fee": 1000,
+    "data": "434e5452505254590284011a075bcd155502b472a266d0bd89c13706a4132ccfb16f7c3b9fcb40",
+    "lock_scripts": [
+     "5120812a80ef1a43796a84d00f95c9fab717da87b3a6814c9978e536611a3954ef62"
+    ],
+    "inputs_values": [
+     23700
+    ],
+    "signed_tx_estimated_size": {
+     "vsize": 162,
+     "adjusted_vsize": 162,
+     "sigops_count": 0
+    },
+    "psbt": "cHNidP8BAJACAAAAAWULmJuZbZx+b7aT0LcPjsLE/TkXkBLxxCyHT5seHqxYAQAAAAD/////AgAAAAAAAAAAKWonhSbrhxK2D255FshJgY9Zpn49BuIXctnuaaNiYbDvj+HnIbcjUxa4rFgAAAAAAAAiUSCBKoDvGkN5aoTQD5XJ+rcX2oezpoFMmXjlNmEaOVTvYgAAAAAAAAAA",
+    "params": {
+     "source": "bc1psy4gpmc6gduk4pxsp72un74hzldg0vaxs9xfj789xes35w25aa3q3plrwp",
+     "destination": "3J98t1WpEZ73CNmQviecrnyiWrnqRhWNLy",
+     "asset": "XCP",
+     "quantity": 123456789,
+     "memo": null,
+     "memo_is_hex": false,
+     "use_enhanced_send": true,
+     "no_dispense": false,
+     "skip_validation": true,
+     "asset_info": {
+      "asset_longname": null,
+      "description": "The Counterparty protocol native currency",
+      "issuer": null,
+      "divisible": true,
+      "locked": true,
+      "owner": null
+     },
+     "quantity_normalized": "1.23456789"
+    },
+    "name": "send"
+   }
+  },
+  {
+   "id": "send-xcp-p2tr-to-p2wpkh",
+   "source_kind": "p2tr",
+   "source": "bc1psy4gpmc6gduk4pxsp72un74hzldg0vaxs9xfj789xes35w25aa3q3plrwp",
+   "endpoint": "send",
+   "request": {
+    "destination": "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4",
+    "asset": "XCP",
+    "quantity": 123456789
+   },
+   "result": {
+    "rawtransaction": "0200000001650b989b996d9c7e6fb693d0b70f8ec2c4fd39179012f1c42c874f9b1e1eac580100000000ffffffff0200000000000000002a6a288526eb8712b60f6e7916c849818f59a67d3cb2e5ab62e14a71f4813380e0e6ffe5ede8e98fe62e69ac58000000000000225120812a80ef1a43796a84d00f95c9fab717da87b3a6814c9978e536611a3954ef6200000000",
+    "btc_in": 23700,
+    "btc_out": 0,
+    "btc_change": 22700,
+    "btc_fee": 1000,
+    "data": "434e5452505254590284011a075bcd15560300751e76e8199196d454941c45d1b3a323f1433bd640",
+    "lock_scripts": [
+     "5120812a80ef1a43796a84d00f95c9fab717da87b3a6814c9978e536611a3954ef62"
+    ],
+    "inputs_values": [
+     23700
+    ],
+    "signed_tx_estimated_size": {
+     "vsize": 163,
+     "adjusted_vsize": 163,
+     "sigops_count": 0
+    },
+    "psbt": "cHNidP8BAJECAAAAAWULmJuZbZx+b7aT0LcPjsLE/TkXkBLxxCyHT5seHqxYAQAAAAD/////AgAAAAAAAAAAKmoohSbrhxK2D255FshJgY9Zpn08suWrYuFKcfSBM4Dg5v/l7ejpj+YuaaxYAAAAAAAAIlEggSqA7xpDeWqE0A+Vyfq3F9qHs6aBTJl45TZhGjlU72IAAAAAAAAAAA==",
+    "params": {
+     "source": "bc1psy4gpmc6gduk4pxsp72un74hzldg0vaxs9xfj789xes35w25aa3q3plrwp",
+     "destination": "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4",
+     "asset": "XCP",
+     "quantity": 123456789,
+     "memo": null,
+     "memo_is_hex": false,
+     "use_enhanced_send": true,
+     "no_dispense": false,
+     "skip_validation": true,
+     "asset_info": {
+      "asset_longname": null,
+      "description": "The Counterparty protocol native currency",
+      "issuer": null,
+      "divisible": true,
+      "locked": true,
+      "owner": null
+     },
+     "quantity_normalized": "1.23456789"
+    },
+    "name": "send"
+   }
+  },
+  {
+   "id": "send-xcp-p2tr-to-p2tr",
+   "source_kind": "p2tr",
+   "source": "bc1psy4gpmc6gduk4pxsp72un74hzldg0vaxs9xfj789xes35w25aa3q3plrwp",
+   "endpoint": "send",
+   "request": {
+    "destination": "bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqzk5jj0",
+    "asset": "XCP",
+    "quantity": 123456789
+   },
+   "result": {
+    "rawtransaction": "0200000001650b989b996d9c7e6fb693d0b70f8ec2c4fd39179012f1c42c874f9b1e1eac580100000000ffffffff020000000000000000376a358526eb8712b60f6e7916c849818f59a6731db191ccaa6f2d19beeecb415cc1bb98c9c01fce4604f2636ea9bd84d99bd7aa3f919398ac58000000000000225120812a80ef1a43796a84d00f95c9fab717da87b3a6814c9978e536611a3954ef6200000000",
+    "btc_in": 23700,
+    "btc_out": 0,
+    "btc_change": 22700,
+    "btc_fee": 1000,
+    "data": "434e5452505254590284011a075bcd155822030179be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f8179840",
+    "lock_scripts": [
+     "5120812a80ef1a43796a84d00f95c9fab717da87b3a6814c9978e536611a3954ef62"
+    ],
+    "inputs_values": [
+     23700
+    ],
+    "signed_tx_estimated_size": {
+     "vsize": 176,
+     "adjusted_vsize": 176,
+     "sigops_count": 0
+    },
+    "psbt": "cHNidP8BAJ4CAAAAAWULmJuZbZx+b7aT0LcPjsLE/TkXkBLxxCyHT5seHqxYAQAAAAD/////AgAAAAAAAAAAN2o1hSbrhxK2D255FshJgY9ZpnMdsZHMqm8tGb7uy0FcwbuYycAfzkYE8mNuqb2E2ZvXqj+Rk5isWAAAAAAAACJRIIEqgO8aQ3lqhNAPlcn6txfah7OmgUyZeOU2YRo5VO9iAAAAAAAAAAA=",
+    "params": {
+     "source": "bc1psy4gpmc6gduk4pxsp72un74hzldg0vaxs9xfj789xes35w25aa3q3plrwp",
+     "destination": "bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqzk5jj0",
+     "asset": "XCP",
+     "quantity": 123456789,
+     "memo": null,
+     "memo_is_hex": false,
+     "use_enhanced_send": true,
+     "no_dispense": false,
+     "skip_validation": true,
+     "asset_info": {
+      "asset_longname": null,
+      "description": "The Counterparty protocol native currency",
+      "issuer": null,
+      "divisible": true,
+      "locked": true,
+      "owner": null
+     },
+     "quantity_normalized": "1.23456789"
+    },
+    "name": "send"
+   }
+  },
+  {
+   "id": "send-named-asset",
+   "source_kind": "p2wpkh",
+   "source": "bc1qpsh6h93nj06hrafuk3m8fnhrp9fk8phyfhnsgf",
+   "endpoint": "send",
+   "request": {
+    "destination": "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4",
+    "asset": "RAREPEPE",
+    "quantity": 3
+   },
+   "result": {
+    "rawtransaction": "02000000010a389537181ef10eb8fc11831c9bf3aa2b350b778590cb47239c3929c3c1a0180100000000ffffffff0200000000000000002e6a2c6a357a0d18cf6c3e67e97c451fd27af35bdb2fe6c6010d81a10229af189a185b82829f843d20fa1fbebc7a5f8a721c00000000001600140c2fab963393f571f53cb47674cee309536386e400000000",
+    "btc_in": 1865330,
+    "btc_out": 0,
+    "btc_change": 1864330,
+    "btc_fee": 1000,
+    "data": "434e54525052545902841b0000001fd6a0d65203560300751e76e8199196d454941c45d1b3a323f1433bd640",
+    "lock_scripts": [
+     "00140c2fab963393f571f53cb47674cee309536386e4"
+    ],
+    "inputs_values": [
+     1865330
+    ],
+    "signed_tx_estimated_size": {
+     "vsize": 165,
+     "adjusted_vsize": 165,
+     "sigops_count": 1
+    },
+    "psbt": "cHNidP8BAIkCAAAAAQo4lTcYHvEOuPwRgxyb86orNQt3hZDLRyOcOSnDwaAYAQAAAAD/////AgAAAAAAAAAALmosajV6DRjPbD5n6XxFH9J681vbL+bGAQ2BoQIprxiaGFuCgp+EPSD6H768el+KchwAAAAAABYAFAwvq5Yzk/Vx9Ty0dnTO4wlTY4bkAAAAAAAAAAA=",
+    "params": {
+     "source": "bc1qpsh6h93nj06hrafuk3m8fnhrp9fk8phyfhnsgf",
+     "destination": "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4",
+     "asset": "RAREPEPE",
+     "quantity": 3,
+     "memo": null,
+     "memo_is_hex": false,
+     "use_enhanced_send": true,
+     "no_dispense": false,
+     "skip_validation": true,
+     "asset_info": {
+      "asset_longname": null,
+      "description": "http://myrarepepe.com/json/rarepepe.json",
+      "issuer": "1GQhaWqejcGJ4GhQar7SjcCfadxvf5DNBD",
+      "divisible": false,
+      "locked": true,
+      "owner": "1GQhaWqejcGJ4GhQar7SjcCfadxvf5DNBD"
+     },
+     "quantity_normalized": "3"
+    },
+    "name": "send"
+   }
+  },
+  {
+   "id": "send-numeric-asset",
+   "source_kind": "p2wpkh",
+   "source": "bc1qpsh6h93nj06hrafuk3m8fnhrp9fk8phyfhnsgf",
+   "endpoint": "send",
+   "request": {
+    "destination": "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4",
+    "asset": "A95428956661682177",
+    "quantity": 1
+   },
+   "result": {
+    "rawtransaction": "02000000010a389537181ef10eb8fc11831c9bf3aa2b350b778590cb47239c3929c3c1a0180100000000ffffffff0200000000000000002e6a2c6a357a0d18cf6c3e67e97c444cda4442e01d7ce4c6010d81a10229af189a185b82829f843d20fa1fbebc7a5f8a721c00000000001600140c2fab963393f571f53cb47674cee309536386e400000000",
+    "btc_in": 1865330,
+    "btc_out": 0,
+    "btc_change": 1864330,
+    "btc_fee": 1000,
+    "data": "434e54525052545902841b01530821671b100101560300751e76e8199196d454941c45d1b3a323f1433bd640",
+    "lock_scripts": [
+     "00140c2fab963393f571f53cb47674cee309536386e4"
+    ],
+    "inputs_values": [
+     1865330
+    ],
+    "signed_tx_estimated_size": {
+     "vsize": 165,
+     "adjusted_vsize": 165,
+     "sigops_count": 1
+    },
+    "psbt": "cHNidP8BAIkCAAAAAQo4lTcYHvEOuPwRgxyb86orNQt3hZDLRyOcOSnDwaAYAQAAAAD/////AgAAAAAAAAAALmosajV6DRjPbD5n6XxETNpEQuAdfOTGAQ2BoQIprxiaGFuCgp+EPSD6H768el+KchwAAAAAABYAFAwvq5Yzk/Vx9Ty0dnTO4wlTY4bkAAAAAAAAAAA=",
+    "params": {
+     "source": "bc1qpsh6h93nj06hrafuk3m8fnhrp9fk8phyfhnsgf",
+     "destination": "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4",
+     "asset": "A95428956661682177",
+     "quantity": 1,
+     "memo": null,
+     "memo_is_hex": false,
+     "use_enhanced_send": true,
+     "no_dispense": false,
+     "skip_validation": true,
+     "asset_info": {
+      "asset_longname": null,
+      "description": "MIN = 26^12+1 = 95428956661682177",
+      "issuer": "18AHSWhk7xU6TB2sZJnZKLyGneB452nmG7",
+      "divisible": true,
+      "locked": false,
+      "owner": "bc1q48q6ym9nr0xsafsp8rxckqf8qpxv4p6vg5nh0p"
+     },
+     "quantity_normalized": "0.00000001"
+    },
+    "name": "send"
+   }
+  },
+  {
+   "id": "send-text-memo",
+   "source_kind": "p2wpkh",
+   "source": "bc1qpsh6h93nj06hrafuk3m8fnhrp9fk8phyfhnsgf",
+   "endpoint": "send",
+   "request": {
+    "destination": "1BvBMSEYstWetqTFn5Au4m4GFg7xJaNVN2",
+    "asset": "XCP",
+    "quantity": 1000,
+    "memo": "invoice 42"
+   },
+   "result": {
+    "rawtransaction": "02000000010a389537181ef10eb8fc11831c9bf3aa2b350b778590cb47239c3929c3c1a0180100000000ffffffff020000000000000000316a2f6a357a0d18cf6c3e67e9665c1c3a30248cb28fe9f0e72f2b15479175120fc65216d059cfc4eab79892eecf7ad7d09a8a721c00000000001600140c2fab963393f571f53cb47674cee309536386e400000000",
+    "btc_in": 1865330,
+    "btc_out": 0,
+    "btc_change": 1864330,
+    "btc_fee": 1000,
+    "data": "434e5452505254590284011903e8550177bff20c60e522dfaa3350c39b030a5d004e839a4a696e766f696365203432",
+    "lock_scripts": [
+     "00140c2fab963393f571f53cb47674cee309536386e4"
+    ],
+    "inputs_values": [
+     1865330
+    ],
+    "signed_tx_estimated_size": {
+     "vsize": 168,
+     "adjusted_vsize": 168,
+     "sigops_count": 1
+    },
+    "psbt": "cHNidP8BAIwCAAAAAQo4lTcYHvEOuPwRgxyb86orNQt3hZDLRyOcOSnDwaAYAQAAAAD/////AgAAAAAAAAAAMWovajV6DRjPbD5n6WZcHDowJIyyj+nw5y8rFUeRdRIPxlIW0FnPxOq3mJLuz3rX0JqKchwAAAAAABYAFAwvq5Yzk/Vx9Ty0dnTO4wlTY4bkAAAAAAAAAAA=",
+    "params": {
+     "source": "bc1qpsh6h93nj06hrafuk3m8fnhrp9fk8phyfhnsgf",
+     "destination": "1BvBMSEYstWetqTFn5Au4m4GFg7xJaNVN2",
+     "asset": "XCP",
+     "quantity": 1000,
+     "memo": "invoice 42",
+     "memo_is_hex": false,
+     "use_enhanced_send": true,
+     "no_dispense": false,
+     "skip_validation": true,
+     "asset_info": {
+      "asset_longname": null,
+      "description": "The Counterparty protocol native currency",
+      "issuer": null,
+      "divisible": true,
+      "locked": true,
+      "owner": null
+     },
+     "quantity_normalized": "0.00001000"
+    },
+    "name": "send"
+   }
+  },
+  {
+   "id": "send-hex-memo",
+   "source_kind": "p2wpkh",
+   "source": "bc1qpsh6h93nj06hrafuk3m8fnhrp9fk8phyfhnsgf",
+   "endpoint": "send",
+   "request": {
+    "destination": "1BvBMSEYstWetqTFn5Au4m4GFg7xJaNVN2",
+    "asset": "XCP",
+    "quantity": 1000,
+    "memo": "deadbeef00ff",
+    "memo_is_hex": true
+   },
+   "result": {
+    "rawtransaction": "02000000010a389537181ef10eb8fc11831c9bf3aa2b350b778590cb47239c3929c3c1a0180100000000ffffffff0200000000000000002d6a2b6a357a0d18cf6c3e67e9665c1c3a30248cb28fe9f0e72f2b15479175120fc65216d059cfc85d74501287538a721c00000000001600140c2fab963393f571f53cb47674cee309536386e400000000",
+    "btc_in": 1865330,
+    "btc_out": 0,
+    "btc_change": 1864330,
+    "btc_fee": 1000,
+    "data": "434e5452505254590284011903e8550177bff20c60e522dfaa3350c39b030a5d004e839a46deadbeef00ff",
+    "lock_scripts": [
+     "00140c2fab963393f571f53cb47674cee309536386e4"
+    ],
+    "inputs_values": [
+     1865330
+    ],
+    "signed_tx_estimated_size": {
+     "vsize": 164,
+     "adjusted_vsize": 164,
+     "sigops_count": 1
+    },
+    "psbt": "cHNidP8BAIgCAAAAAQo4lTcYHvEOuPwRgxyb86orNQt3hZDLRyOcOSnDwaAYAQAAAAD/////AgAAAAAAAAAALWorajV6DRjPbD5n6WZcHDowJIyyj+nw5y8rFUeRdRIPxlIW0FnPyF10UBKHU4pyHAAAAAAAFgAUDC+rljOT9XH1PLR2dM7jCVNjhuQAAAAAAAAAAA==",
+    "params": {
+     "source": "bc1qpsh6h93nj06hrafuk3m8fnhrp9fk8phyfhnsgf",
+     "destination": "1BvBMSEYstWetqTFn5Au4m4GFg7xJaNVN2",
+     "asset": "XCP",
+     "quantity": 1000,
+     "memo": "deadbeef00ff",
+     "memo_is_hex": true,
+     "use_enhanced_send": true,
+     "no_dispense": false,
+     "skip_validation": true,
+     "asset_info": {
+      "asset_longname": null,
+      "description": "The Counterparty protocol native currency",
+      "issuer": null,
+      "divisible": true,
+      "locked": true,
+      "owner": null
+     },
+     "quantity_normalized": "0.00001000"
+    },
+    "name": "send"
+   }
+  },
+  {
+   "id": "send-large-quantity",
+   "source_kind": "p2pkh",
+   "source": "1HpLttkqSG28MexMJNKmFgeBcz95wGeUMb",
+   "endpoint": "send",
+   "request": {
+    "destination": "bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqzk5jj0",
+    "asset": "XCP",
+    "quantity": "9223372036854775807"
+   },
+   "result": {
+    "rawtransaction": "02000000019fde7143417c99fba1a024c77fd03ea2f89a10834ae074e02e2e9eca9dd71da10000000000ffffffff0200000000000000003b6a39d30bd17b59412887a914ba46bfb31796130987536d1d32464c445e99d3850c13073184b02eef93d6df157c69b0181cd991bc2c2f32399ea6fe84260000000000001976a914b8762b851f4ac8e647eccdbd9e0c41466ce7e31288ac00000000",
+    "btc_in": 10860,
+    "btc_out": 0,
+    "btc_change": 9860,
+    "btc_fee": 1000,
+    "data": "434e5452505254590284011b7fffffffffffffff5822030179be667ef9dcbbac55a06295ce870b07029bfcdb2dce28d959f2815b16f8179840",
+    "lock_scripts": [
+     "76a914b8762b851f4ac8e647eccdbd9e0c41466ce7e31288ac"
+    ],
+    "inputs_values": [
+     10860
+    ],
+    "signed_tx_estimated_size": {
+     "vsize": 260,
+     "adjusted_vsize": 260,
+     "sigops_count": 4
+    },
+    "psbt": "cHNidP8BAJkCAAAAAZ/ecUNBfJn7oaAkx3/QPqL4mhCDSuB04C4unsqd1x2hAAAAAAD/////AgAAAAAAAAAAO2o50wvRe1lBKIepFLpGv7MXlhMJh1NtHTJGTERemdOFDBMHMYSwLu+T1t8VfGmwGBzZkbwsLzI5nqb+hCYAAAAAAAAZdqkUuHYrhR9KyOZH7M29ngxBRmzn4xKIrAAAAAAAAAAA",
+    "params": {
+     "source": "1HpLttkqSG28MexMJNKmFgeBcz95wGeUMb",
+     "destination": "bc1p0xlxvlhemja6c4dqv22uapctqupfhlxm9h8z3k2e72q4k9hcz7vqzk5jj0",
+     "asset": "XCP",
+     "quantity": 9223372036854776000,
+     "memo": null,
+     "memo_is_hex": false,
+     "use_enhanced_send": true,
+     "no_dispense": false,
+     "skip_validation": true,
+     "asset_info": {
+      "asset_longname": null,
+      "description": "The Counterparty protocol native currency",
+      "issuer": null,
+      "divisible": true,
+      "locked": true,
+      "owner": null
+     },
+     "quantity_normalized": "92233720368.54776000"
+    },
+    "name": "send"
+   }
+  },
+  {
+   "id": "send-btc-p2pkh",
+   "source_kind": "p2pkh",
+   "source": "1HpLttkqSG28MexMJNKmFgeBcz95wGeUMb",
+   "endpoint": "send",
+   "request": {
+    "destination": "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4",
+    "asset": "BTC",
+    "quantity": 1500,
+    "no_dispense": true
+   },
+   "result": {
+    "rawtransaction": "02000000019fde7143417c99fba1a024c77fd03ea2f89a10834ae074e02e2e9eca9dd71da10000000000ffffffff02dc05000000000000160014751e76e8199196d454941c45d1b3a323f1433bd6a8200000000000001976a914b8762b851f4ac8e647eccdbd9e0c41466ce7e31288ac00000000",
+    "btc_in": 10860,
+    "btc_out": 1500,
+    "btc_change": 8360,
+    "btc_fee": 1000,
+    "data": null,
+    "lock_scripts": [
+     "76a914b8762b851f4ac8e647eccdbd9e0c41466ce7e31288ac"
+    ],
+    "inputs_values": [
+     10860
+    ],
+    "signed_tx_estimated_size": {
+     "vsize": 223,
+     "adjusted_vsize": 223,
+     "sigops_count": 4
+    },
+    "psbt": "cHNidP8BAHQCAAAAAZ/ecUNBfJn7oaAkx3/QPqL4mhCDSuB04C4unsqd1x2hAAAAAAD/////AtwFAAAAAAAAFgAUdR526BmRltRUlBxF0bOjI/FDO9aoIAAAAAAAABl2qRS4diuFH0rI5kfszb2eDEFGbOfjEoisAAAAAAAAAAA=",
+    "params": {
+     "source": "1HpLttkqSG28MexMJNKmFgeBcz95wGeUMb",
+     "destination": "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4",
+     "asset": "BTC",
+     "quantity": 1500,
+     "memo": null,
+     "memo_is_hex": false,
+     "use_enhanced_send": true,
+     "no_dispense": true,
+     "skip_validation": true,
+     "asset_info": {
+      "divisible": true,
+      "asset_longname": null,
+      "description": "The Bitcoin cryptocurrency",
+      "locked": false,
+      "issuer": null
+     },
+     "quantity_normalized": "0.00001500"
+    },
+    "name": "send"
+   }
+  },
+  {
+   "id": "send-btc-p2wpkh",
+   "source_kind": "p2wpkh",
+   "source": "bc1qpsh6h93nj06hrafuk3m8fnhrp9fk8phyfhnsgf",
+   "endpoint": "send",
+   "request": {
+    "destination": "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4",
+    "asset": "BTC",
+    "quantity": 1500,
+    "no_dispense": true
+   },
+   "result": {
+    "rawtransaction": "02000000010a389537181ef10eb8fc11831c9bf3aa2b350b778590cb47239c3929c3c1a0180100000000ffffffff02dc05000000000000160014751e76e8199196d454941c45d1b3a323f1433bd6ae6c1c00000000001600140c2fab963393f571f53cb47674cee309536386e400000000",
+    "btc_in": 1865330,
+    "btc_out": 1500,
+    "btc_change": 1862830,
+    "btc_fee": 1000,
+    "data": null,
+    "lock_scripts": [
+     "00140c2fab963393f571f53cb47674cee309536386e4"
+    ],
+    "inputs_values": [
+     1865330
+    ],
+    "signed_tx_estimated_size": {
+     "vsize": 141,
+     "adjusted_vsize": 141,
+     "sigops_count": 1
+    },
+    "psbt": "cHNidP8BAHECAAAAAQo4lTcYHvEOuPwRgxyb86orNQt3hZDLRyOcOSnDwaAYAQAAAAD/////AtwFAAAAAAAAFgAUdR526BmRltRUlBxF0bOjI/FDO9aubBwAAAAAABYAFAwvq5Yzk/Vx9Ty0dnTO4wlTY4bkAAAAAAAAAAA=",
+    "params": {
+     "source": "bc1qpsh6h93nj06hrafuk3m8fnhrp9fk8phyfhnsgf",
+     "destination": "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4",
+     "asset": "BTC",
+     "quantity": 1500,
+     "memo": null,
+     "memo_is_hex": false,
+     "use_enhanced_send": true,
+     "no_dispense": true,
+     "skip_validation": true,
+     "asset_info": {
+      "divisible": true,
+      "asset_longname": null,
+      "description": "The Bitcoin cryptocurrency",
+      "locked": false,
+      "issuer": null
+     },
+     "quantity_normalized": "0.00001500"
+    },
+    "name": "send"
+   }
+  },
+  {
+   "id": "send-btc-p2tr",
+   "source_kind": "p2tr",
+   "source": "bc1psy4gpmc6gduk4pxsp72un74hzldg0vaxs9xfj789xes35w25aa3q3plrwp",
+   "endpoint": "send",
+   "request": {
+    "destination": "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4",
+    "asset": "BTC",
+    "quantity": 1500,
+    "no_dispense": true
+   },
+   "result": {
+    "rawtransaction": "0200000001650b989b996d9c7e6fb693d0b70f8ec2c4fd39179012f1c42c874f9b1e1eac580100000000ffffffff02dc05000000000000160014751e76e8199196d454941c45d1b3a323f1433bd6d052000000000000225120812a80ef1a43796a84d00f95c9fab717da87b3a6814c9978e536611a3954ef6200000000",
+    "btc_in": 23700,
+    "btc_out": 1500,
+    "btc_change": 21200,
+    "btc_fee": 1000,
+    "data": null,
+    "lock_scripts": [
+     "5120812a80ef1a43796a84d00f95c9fab717da87b3a6814c9978e536611a3954ef62"
+    ],
+    "inputs_values": [
+     23700
+    ],
+    "signed_tx_estimated_size": {
+     "vsize": 143,
+     "adjusted_vsize": 143,
+     "sigops_count": 0
+    },
+    "psbt": "cHNidP8BAH0CAAAAAWULmJuZbZx+b7aT0LcPjsLE/TkXkBLxxCyHT5seHqxYAQAAAAD/////AtwFAAAAAAAAFgAUdR526BmRltRUlBxF0bOjI/FDO9bQUgAAAAAAACJRIIEqgO8aQ3lqhNAPlcn6txfah7OmgUyZeOU2YRo5VO9iAAAAAAAAAAA=",
+    "params": {
+     "source": "bc1psy4gpmc6gduk4pxsp72un74hzldg0vaxs9xfj789xes35w25aa3q3plrwp",
+     "destination": "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4",
+     "asset": "BTC",
+     "quantity": 1500,
+     "memo": null,
+     "memo_is_hex": false,
+     "use_enhanced_send": true,
+     "no_dispense": true,
+     "skip_validation": true,
+     "asset_info": {
+      "divisible": true,
+      "asset_longname": null,
+      "description": "The Bitcoin cryptocurrency",
+      "locked": false,
+      "issuer": null
+     },
+     "quantity_normalized": "0.00001500"
+    },
+    "name": "send"
+   }
+  },
+  {
+   "id": "mpma-two",
+   "source_kind": "p2wpkh",
+   "source": "bc1qpsh6h93nj06hrafuk3m8fnhrp9fk8phyfhnsgf",
+   "endpoint": "mpma",
+   "request": {
+    "assets": "XCP,RAREPEPE",
+    "destinations": "1BvBMSEYstWetqTFn5Au4m4GFg7xJaNVN2,bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4",
+    "quantities": "1000,2"
+   },
+   "result": {
+    "rawtransaction": "02000000010a389537181ef10eb8fc11831c9bf3aa2b350b778590cb47239c3929c3c1a0180100000000ffffffff03e803000000000000695121021438600b1acd6a333c6e67470ad3129a09011d00b2dda7c7efb75ab58351cca02102419504cc568ef6c798159e3d8923b03c7598e9903e85b90c65768293a4f8b17021027071070b5209664552ff367d69b34b3e55184c1a68243de3ba497a30d81ef0f253aee803000000000000695121020c38600b1acd6a333cc552d18fd26525fb0d7de5b4020df4bf74c1b68d0cccc221020f169eda566683d9eefd87ac1ff7e4a869dd38239da6484f5ea0c293a4ff449b21027071070b5209664552ff367d69b34b3e55184c1a68243de3ba497a30d81ef0f253aeba6a1c00000000001600140c2fab963393f571f53cb47674cee309536386e400000000",
+    "btc_in": 1865330,
+    "btc_out": 2000,
+    "btc_change": 1862330,
+    "btc_fee": 1000,
+    "data": "434e545250525459030002150177bff20c60e522dfaa3350c39b030a5d004e839a160300751e76e8199196d454941c45d1b3a323f1433bd640000007f5a83594900000000000000024000000000000000400000000000003e800",
+    "lock_scripts": [
+     "00140c2fab963393f571f53cb47674cee309536386e4"
+    ],
+    "inputs_values": [
+     1865330
+    ],
+    "signed_tx_estimated_size": {
+     "vsize": 338,
+     "adjusted_vsize": 805,
+     "sigops_count": 161
+    },
+    "psbt": "cHNidP8BAP02AQIAAAABCjiVNxge8Q64/BGDHJvzqis1C3eFkMtHI5w5KcPBoBgBAAAAAP////8D6AMAAAAAAABpUSECFDhgCxrNajM8bmdHCtMSmgkBHQCy3afH77datYNRzKAhAkGVBMxWjvbHmBWePYkjsDx1mOmQPoW5DGV2gpOk+LFwIQJwcQcLUglmRVL/Nn1ps0s+VRhMGmgkPeO6SXow2B7w8lOu6AMAAAAAAABpUSECDDhgCxrNajM8xVLRj9JlJfsNfeW0Ag30v3TBto0MzMIhAg8WntpWZoPZ7v2HrB/35Khp3TgjnaZIT16gwpOk/0SbIQJwcQcLUglmRVL/Nn1ps0s+VRhMGmgkPeO6SXow2B7w8lOuumocAAAAAAAWABQML6uWM5P1cfU8tHZ0zuMJU2OG5AAAAAAAAAAAAA==",
+    "params": {
+     "source": "bc1qpsh6h93nj06hrafuk3m8fnhrp9fk8phyfhnsgf",
+     "asset_dest_quant_list": [
+      [
+       "XCP",
+       "1BvBMSEYstWetqTFn5Au4m4GFg7xJaNVN2",
+       1000
+      ],
+      [
+       "RAREPEPE",
+       "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4",
+       2
+      ]
+     ],
+     "memo": null,
+     "memo_is_hex": false,
+     "skip_validation": true
+    },
+    "name": "mpma"
+   }
+  },
+  {
+   "id": "order-sell-xcp-for-btc",
+   "source_kind": "p2wpkh",
+   "source": "bc1qpsh6h93nj06hrafuk3m8fnhrp9fk8phyfhnsgf",
+   "endpoint": "order",
+   "request": {
+    "give_asset": "XCP",
+    "give_quantity": 100000000,
+    "get_asset": "BTC",
+    "get_quantity": 200000,
+    "expiration": 100,
+    "fee_required": 0
+   },
+   "result": {
+    "rawtransaction": "02000000010a389537181ef10eb8fc11831c9bf3aa2b350b778590cb47239c3929c3c1a0180100000000ffffffff020000000000000000356a336a357a0d18cf6c3e6f6d67451fd26525fa0d7de59007f815bf74c1b6890ccc0f169eda558e83dae3bd87c81ff7e4a869dd38238a721c00000000001600140c2fab963393f571f53cb47674cee309536386e400000000",
+    "btc_in": 1865330,
+    "btc_out": 0,
+    "btc_change": 1864330,
+    "btc_fee": 1000,
+    "data": "434e5452505254590a00000000000000010000000005f5e10000000000000000000000000000030d4000640000000000000000",
+    "lock_scripts": [
+     "00140c2fab963393f571f53cb47674cee309536386e4"
+    ],
+    "inputs_values": [
+     1865330
+    ],
+    "signed_tx_estimated_size": {
+     "vsize": 172,
+     "adjusted_vsize": 172,
+     "sigops_count": 1
+    },
+    "psbt": "cHNidP8BAJACAAAAAQo4lTcYHvEOuPwRgxyb86orNQt3hZDLRyOcOSnDwaAYAQAAAAD/////AgAAAAAAAAAANWozajV6DRjPbD5vbWdFH9JlJfoNfeWQB/gVv3TBtokMzA8WntpVjoPa472HyB/35Khp3TgjinIcAAAAAAAWABQML6uWM5P1cfU8tHZ0zuMJU2OG5AAAAAAAAAAA",
+    "params": {
+     "source": "bc1qpsh6h93nj06hrafuk3m8fnhrp9fk8phyfhnsgf",
+     "give_asset": "XCP",
+     "give_quantity": 100000000,
+     "get_asset": "BTC",
+     "get_quantity": 200000,
+     "expiration": 100,
+     "fee_required": 0,
+     "skip_validation": true,
+     "give_asset_info": {
+      "asset_longname": null,
+      "description": "The Counterparty protocol native currency",
+      "issuer": null,
+      "divisible": true,
+      "locked": true,
+      "owner": null
+     },
+     "get_asset_info": {
+      "divisible": true,
+      "asset_longname": null,
+      "description": "The Bitcoin cryptocurrency",
+      "locked": false,
+      "issuer": null
+     },
+     "give_quantity_normalized": "1.00000000",
+     "get_quantity_normalized": "0.00200000",
+     "fee_required_normalized": "0.00000000"
+    },
+    "name": "order"
+   }
+  },
+  {
+   "id": "order-buy-asset-with-xcp",
+   "source_kind": "p2pkh",
+   "source": "1HpLttkqSG28MexMJNKmFgeBcz95wGeUMb",
+   "endpoint": "order",
+   "request": {
+    "give_asset": "XCP",
+    "give_quantity": 500000000,
+    "get_asset": "RAREPEPE",
+    "get_quantity": 1,
+    "expiration": 1000,
+    "fee_required": 0
+   },
+   "result": {
+    "rawtransaction": "02000000019fde7143417c99fba1a024c77fd03ea2f89a10834ae074e02e2e9eca9dd71da10000000000ffffffff020000000000000000356a33d30bd17b59412887a190bb5dc04ce869edf678ac3522fc2235fa38e7358f17690091e625e06898d1dc8d68b29dd63400c84ead84260000000000001976a914b8762b851f4ac8e647eccdbd9e0c41466ce7e31288ac00000000",
+    "btc_in": 10860,
+    "btc_out": 0,
+    "btc_change": 9860,
+    "btc_fee": 1000,
+    "data": "434e5452505254590a0000000000000001000000001dcd65000000001fd6a0d652000000000000000103e80000000000000000",
+    "lock_scripts": [
+     "76a914b8762b851f4ac8e647eccdbd9e0c41466ce7e31288ac"
+    ],
+    "inputs_values": [
+     10860
+    ],
+    "signed_tx_estimated_size": {
+     "vsize": 254,
+     "adjusted_vsize": 254,
+     "sigops_count": 4
+    },
+    "psbt": "cHNidP8BAJMCAAAAAZ/ecUNBfJn7oaAkx3/QPqL4mhCDSuB04C4unsqd1x2hAAAAAAD/////AgAAAAAAAAAANWoz0wvRe1lBKIehkLtdwEzoae32eKw1IvwiNfo45zWPF2kAkeYl4GiY0dyNaLKd1jQAyE6thCYAAAAAAAAZdqkUuHYrhR9KyOZH7M29ngxBRmzn4xKIrAAAAAAAAAAA",
+    "params": {
+     "source": "1HpLttkqSG28MexMJNKmFgeBcz95wGeUMb",
+     "give_asset": "XCP",
+     "give_quantity": 500000000,
+     "get_asset": "RAREPEPE",
+     "get_quantity": 1,
+     "expiration": 1000,
+     "fee_required": 0,
+     "skip_validation": true,
+     "give_asset_info": {
+      "asset_longname": null,
+      "description": "The Counterparty protocol native currency",
+      "issuer": null,
+      "divisible": true,
+      "locked": true,
+      "owner": null
+     },
+     "get_asset_info": {
+      "asset_longname": null,
+      "description": "http://myrarepepe.com/json/rarepepe.json",
+      "issuer": "1GQhaWqejcGJ4GhQar7SjcCfadxvf5DNBD",
+      "divisible": false,
+      "locked": true,
+      "owner": "1GQhaWqejcGJ4GhQar7SjcCfadxvf5DNBD"
+     },
+     "give_quantity_normalized": "5.00000000",
+     "get_quantity_normalized": "1",
+     "fee_required_normalized": "0.00000000"
+    },
+    "name": "order"
+   }
+  },
+  {
+   "id": "btcpay",
+   "source_kind": "p2wpkh",
+   "source": "bc1qpsh6h93nj06hrafuk3m8fnhrp9fk8phyfhnsgf",
+   "endpoint": "btcpay",
+   "request": {
+    "order_match_id": "176629bc0b49590ea5ca143fff4f6332406a97c2d37ed4026babc8cbf11bd963_afe346ad07acf4902f1c7b3ca15a271bce7b6be643b04a13e82ac46cdbb4a54f"
+   },
+   "result": {
+    "rawtransaction": "02000000010a389537181ef10eb8fc11831c9bf3aa2b350b778590cb47239c3929c3c1a0180100000000ffffffff03ffbb0c0000000000160014ad61e66f8375a056268f599b27d78ce4b2d2693100000000000000004b6a496a357a0d18cf6c3e6e7a016ca3d92c7cf5a8b7f1affd42978d34ab214bdfb2db14f5719d4572c2379e284f595ae3049d4d173fe69ae91579bb0ce8cf1907c3a5ccc26b793e6a3e4d6a8bb60f00000000001600140c2fab963393f571f53cb47674cee309536386e400000000",
+    "btc_in": 1865330,
+    "btc_out": 834559,
+    "btc_change": 1029771,
+    "btc_fee": 1000,
+    "data": "434e5452505254590b176629bc0b49590ea5ca143fff4f6332406a97c2d37ed4026babc8cbf11bd963afe346ad07acf4902f1c7b3ca15a271bce7b6be643b04a13e82ac46cdbb4a54f",
+    "lock_scripts": [
+     "00140c2fab963393f571f53cb47674cee309536386e4"
+    ],
+    "inputs_values": [
+     1865330
+    ],
+    "signed_tx_estimated_size": {
+     "vsize": 225,
+     "adjusted_vsize": 225,
+     "sigops_count": 1
+    },
+    "psbt": "cHNidP8BAMUCAAAAAQo4lTcYHvEOuPwRgxyb86orNQt3hZDLRyOcOSnDwaAYAQAAAAD/////A/+7DAAAAAAAFgAUrWHmb4N1oFYmj1mbJ9eM5LLSaTEAAAAAAAAAAEtqSWo1eg0Yz2w+bnoBbKPZLHz1qLfxr/1Cl400qyFL37LbFPVxnUVywjeeKE9ZWuMEnU0XP+aa6RV5uwzozxkHw6XMwmt5Pmo+TWqLtg8AAAAAABYAFAwvq5Yzk/Vx9Ty0dnTO4wlTY4bkAAAAAAAAAAAA",
+    "params": {
+     "source": "bc1qpsh6h93nj06hrafuk3m8fnhrp9fk8phyfhnsgf",
+     "order_match_id": "176629bc0b49590ea5ca143fff4f6332406a97c2d37ed4026babc8cbf11bd963_afe346ad07acf4902f1c7b3ca15a271bce7b6be643b04a13e82ac46cdbb4a54f",
+     "skip_validation": true
+    },
+    "name": "btcpay"
+   }
+  },
+  {
+   "id": "cancel",
+   "source_kind": "p2wpkh",
+   "source": "bc1qpsh6h93nj06hrafuk3m8fnhrp9fk8phyfhnsgf",
+   "endpoint": "cancel",
+   "request": {
+    "offer_hash": "c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3"
+   },
+   "result": {
+    "rawtransaction": "02000000010a389537181ef10eb8fc11831c9bf3aa2b350b778590cb47239c3929c3c1a0180100000000ffffffff0200000000000000002b6a296a357a0d18cf6c3e23aea486dc11a6e638cebe2653c1ce377cb702754acf0fccd55d19964d401a2d3e8a721c00000000001600140c2fab963393f571f53cb47674cee309536386e400000000",
+    "btc_in": 1865330,
+    "btc_out": 0,
+    "btc_change": 1864330,
+    "btc_fee": 1000,
+    "data": "434e54525052545946c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+    "lock_scripts": [
+     "00140c2fab963393f571f53cb47674cee309536386e4"
+    ],
+    "inputs_values": [
+     1865330
+    ],
+    "signed_tx_estimated_size": {
+     "vsize": 162,
+     "adjusted_vsize": 162,
+     "sigops_count": 1
+    },
+    "psbt": "cHNidP8BAIYCAAAAAQo4lTcYHvEOuPwRgxyb86orNQt3hZDLRyOcOSnDwaAYAQAAAAD/////AgAAAAAAAAAAK2opajV6DRjPbD4jrqSG3BGm5jjOviZTwc43fLcCdUrPD8zVXRmWTUAaLT6KchwAAAAAABYAFAwvq5Yzk/Vx9Ty0dnTO4wlTY4bkAAAAAAAAAAA=",
+    "params": {
+     "source": "bc1qpsh6h93nj06hrafuk3m8fnhrp9fk8phyfhnsgf",
+     "offer_hash": "c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3",
+     "skip_validation": true
+    },
+    "name": "cancel"
+   }
+  },
+  {
+   "id": "issuance-named",
+   "source_kind": "p2wpkh",
+   "source": "bc1qpsh6h93nj06hrafuk3m8fnhrp9fk8phyfhnsgf",
+   "endpoint": "issuance",
+   "request": {
+    "asset": "FROGVECTORA",
+    "quantity": 1000,
+    "divisible": false,
+    "description": "a test asset"
+   },
+   "result": {
+    "rawtransaction": "02000000010a389537181ef10eb8fc11831c9bf3aa2b350b778590cb47239c3929c3c1a0180100000000ffffffff020000000000000000296a276a357a0d18cf6c3e73ea7c451d0af916535b77fc93eaf9004b148dd7a978a97c62bebb26fde6ad8a721c00000000001600140c2fab963393f571f53cb47674cee309536386e400000000",
+    "btc_in": 1865330,
+    "btc_out": 0,
+    "btc_change": 1864330,
+    "btc_fee": 1000,
+    "data": "434e54525052545916871b0002d89c33a8560a1903e8f4f4f4604c612074657374206173736574",
+    "lock_scripts": [
+     "00140c2fab963393f571f53cb47674cee309536386e4"
+    ],
+    "inputs_values": [
+     1865330
+    ],
+    "signed_tx_estimated_size": {
+     "vsize": 160,
+     "adjusted_vsize": 160,
+     "sigops_count": 1
+    },
+    "psbt": "cHNidP8BAIQCAAAAAQo4lTcYHvEOuPwRgxyb86orNQt3hZDLRyOcOSnDwaAYAQAAAAD/////AgAAAAAAAAAAKWonajV6DRjPbD5z6nxFHQr5FlNbd/yT6vkASxSN16l4qXxivrsm/eatinIcAAAAAAAWABQML6uWM5P1cfU8tHZ0zuMJU2OG5AAAAAAAAAAA",
+    "params": {
+     "source": "bc1qpsh6h93nj06hrafuk3m8fnhrp9fk8phyfhnsgf",
+     "asset": "FROGVECTORA",
+     "quantity": 1000,
+     "transfer_destination": null,
+     "divisible": false,
+     "lock": false,
+     "reset": false,
+     "description": "a test asset",
+     "mime_type": "",
+     "skip_validation": true,
+     "quantity_normalized": "1000"
+    },
+    "name": "issuance"
+   }
+  },
+  {
+   "id": "issuance-numeric",
+   "source_kind": "p2pkh",
+   "source": "1HpLttkqSG28MexMJNKmFgeBcz95wGeUMb",
+   "endpoint": "issuance",
+   "request": {
+    "asset": "A95428956661682199",
+    "quantity": 100000000,
+    "divisible": true,
+    "description": ""
+   },
+   "result": {
+    "rawtransaction": "02000000019fde7143417c99fba1a024c77fd03ea2f89a10834ae074e02e2e9eca9dd71da10000000000ffffffff0200000000000000001f6a1dd30bd17b59412887bd17a05c9344c90ef7e66fb630cad047c00ecc876a84260000000000001976a914b8762b851f4ac8e647eccdbd9e0c41466ce7e31288ac00000000",
+    "btc_in": 10860,
+    "btc_out": 0,
+    "btc_change": 9860,
+    "btc_fee": 1000,
+    "data": "434e54525052545916871b01530821671b10171a05f5e100f5f4f46040",
+    "lock_scripts": [
+     "76a914b8762b851f4ac8e647eccdbd9e0c41466ce7e31288ac"
+    ],
+    "inputs_values": [
+     10860
+    ],
+    "signed_tx_estimated_size": {
+     "vsize": 232,
+     "adjusted_vsize": 232,
+     "sigops_count": 4
+    },
+    "psbt": "cHNidP8BAH0CAAAAAZ/ecUNBfJn7oaAkx3/QPqL4mhCDSuB04C4unsqd1x2hAAAAAAD/////AgAAAAAAAAAAH2od0wvRe1lBKIe9F6Bck0TJDvfmb7YwytBHwA7Mh2qEJgAAAAAAABl2qRS4diuFH0rI5kfszb2eDEFGbOfjEoisAAAAAAAAAAA=",
+    "params": {
+     "source": "1HpLttkqSG28MexMJNKmFgeBcz95wGeUMb",
+     "asset": "A95428956661682199",
+     "quantity": 100000000,
+     "transfer_destination": null,
+     "divisible": true,
+     "lock": false,
+     "reset": false,
+     "description": "",
+     "mime_type": "",
+     "skip_validation": true,
+     "quantity_normalized": "1.00000000"
+    },
+    "name": "issuance"
+   }
+  },
+  {
+   "id": "issuance-taproot-envelope",
+   "source_kind": "p2wpkh",
+   "source": "bc1qpsh6h93nj06hrafuk3m8fnhrp9fk8phyfhnsgf",
+   "endpoint": "issuance",
+   "request": {
+    "asset": "FROGVECTORB",
+    "quantity": 1,
+    "divisible": false,
+    "description": "A broadcast text long enough that the message cannot fit in one OP_RETURN output of eighty bytes, so the API must pick another encoding for it.",
+    "encoding": "taproot"
+   },
+   "result": {
+    "rawtransaction": "02000000010a389537181ef10eb8fc11831c9bf3aa2b350b778590cb47239c3929c3c1a0180100000000ffffffff02b60100000000000022512044bb4d57e1fb719d0f824644990c1b6c4df001538a1249d15d06b427a1cbbdc6f1721c00000000001600140c2fab963393f571f53cb47674cee309536386e400000000",
+    "btc_in": 1865330,
+    "btc_out": 438,
+    "btc_change": 1864433,
+    "btc_fee": 459,
+    "data": "434e54525052545916871b0002d89c33a8560b01f4f4f460588f412062726f6164636173742074657874206c6f6e6720656e6f756768207468617420746865206d6573736167652063616e6e6f742066697420696e206f6e65204f505f52455455524e206f7574707574206f66206569676874792062797465732c20736f2074686520415049206d757374207069636b20616e6f7468657220656e636f64696e6720666f722069742e",
+    "lock_scripts": [
+     "00140c2fab963393f571f53cb47674cee309536386e4"
+    ],
+    "inputs_values": [
+     1865330
+    ],
+    "signed_tx_estimated_size": {
+     "vsize": 153,
+     "adjusted_vsize": 153,
+     "sigops_count": 1
+    },
+    "reveal_rawtransaction": "0200000001e0129ba64aa12956c61ef1986474a35d83783f77183bc2b8574cd32f89b10fc00000000000ffffffff0100000000000000000a6a08434e54525052545900000000",
+    "envelope_script": "00634ca116871b0002d89c33a8560b01f4f4f460588f412062726f6164636173742074657874206c6f6e6720656e6f756768207468617420746865206d6573736167652063616e6e6f742066697420696e206f6e65204f505f52455455524e206f7574707574206f66206569676874792062797465732c20736f2074686520415049206d757374207069636b20616e6f7468657220656e636f64696e6720666f722069742e68207071070b5209664552ff367d69b34b3e55184c1a68243de3ba497a30d81ef0f2ac",
+    "reveal_control_block": "c07071070b5209664552ff367d69b34b3e55184c1a68243de3ba497a30d81ef0f2",
+    "reveal_pubkey": "7071070b5209664552ff367d69b34b3e55184c1a68243de3ba497a30d81ef0f2",
+    "reveal_lock_scripts": [
+     "512044bb4d57e1fb719d0f824644990c1b6c4df001538a1249d15d06b427a1cbbdc6"
+    ],
+    "reveal_inputs_values": [
+     438
+    ],
+    "psbt": "cHNidP8BAH0CAAAAAQo4lTcYHvEOuPwRgxyb86orNQt3hZDLRyOcOSnDwaAYAQAAAAD/////ArYBAAAAAAAAIlEgRLtNV+H7cZ0PgkZEmQwbbE3wAVOKEknRXQa0J6HLvcbxchwAAAAAABYAFAwvq5Yzk/Vx9Ty0dnTO4wlTY4bkAAAAAAAAAAA=",
+    "params": {
+     "source": "bc1qpsh6h93nj06hrafuk3m8fnhrp9fk8phyfhnsgf",
+     "asset": "FROGVECTORB",
+     "quantity": 1,
+     "transfer_destination": null,
+     "divisible": false,
+     "lock": false,
+     "reset": false,
+     "description": "A broadcast text long enough that the message cannot fit in one OP_RETURN output of eighty bytes, so the API must pick another encoding for it.",
+     "mime_type": "",
+     "skip_validation": true,
+     "quantity_normalized": "1"
+    },
+    "name": "issuance"
+   }
+  },
+  {
+   "id": "broadcast-short",
+   "source_kind": "p2wpkh",
+   "source": "bc1qpsh6h93nj06hrafuk3m8fnhrp9fk8phyfhnsgf",
+   "endpoint": "broadcast",
+   "request": {
+    "timestamp": 1800000000,
+    "value": 0,
+    "fee_fraction": 0,
+    "text": "hello"
+   },
+   "result": {
+    "rawtransaction": "02000000010a389537181ef10eb8fc11831c9bf3aa2b350b778590cb47239c3929c3c1a0180100000000ffffffff020000000000000000226a206a357a0d18cf6c3e7be87d2e560065defb0d7de590020df4bf1484deec60a0608a721c00000000001600140c2fab963393f571f53cb47674cee309536386e400000000",
+    "btc_in": 1865330,
+    "btc_out": 0,
+    "btc_change": 1864330,
+    "btc_fee": 1000,
+    "data": "434e5452505254591e851a6b49d200fb000000000000000000604568656c6c6f",
+    "lock_scripts": [
+     "00140c2fab963393f571f53cb47674cee309536386e4"
+    ],
+    "inputs_values": [
+     1865330
+    ],
+    "signed_tx_estimated_size": {
+     "vsize": 153,
+     "adjusted_vsize": 153,
+     "sigops_count": 1
+    },
+    "psbt": "cHNidP8BAH0CAAAAAQo4lTcYHvEOuPwRgxyb86orNQt3hZDLRyOcOSnDwaAYAQAAAAD/////AgAAAAAAAAAAImogajV6DRjPbD576H0uVgBl3vsNfeWQAg30vxSE3uxgoGCKchwAAAAAABYAFAwvq5Yzk/Vx9Ty0dnTO4wlTY4bkAAAAAAAAAAA=",
+    "params": {
+     "source": "bc1qpsh6h93nj06hrafuk3m8fnhrp9fk8phyfhnsgf",
+     "timestamp": 1800000000,
+     "value": 0,
+     "fee_fraction": 0,
+     "text": "hello",
+     "mime_type": "",
+     "skip_validation": true
+    },
+    "name": "broadcast"
+   }
+  },
+  {
+   "id": "broadcast-long-default-encoding",
+   "source_kind": "p2wpkh",
+   "source": "bc1qpsh6h93nj06hrafuk3m8fnhrp9fk8phyfhnsgf",
+   "endpoint": "broadcast",
+   "request": {
+    "timestamp": 1800000000,
+    "value": 0,
+    "fee_fraction": 0,
+    "text": "A broadcast text long enough that the message cannot fit in one OP_RETURN output of eighty bytes, so the API must pick another encoding for it."
+   },
+   "result": {
+    "rawtransaction": "02000000010a389537181ef10eb8fc11831c9bf3aa2b350b778590cb47239c3929c3c1a0180100000000ffffffff05e803000000000000695121021438600b1acd6a333c73e25f749bb725000d7de590020df4bf74a1ee064dec0e21026d64f1bb31ede2aa9addf3c96783c4c406b35f03f8c8273a39c8e2e7cc9e308e21027071070b5209664552ff367d69b34b3e55184c1a68243de3ba497a30d81ef0f253aee803000000000000695121021438600b1acd6a333c4d132d7af20840887e1c82f5226e95d11aaec2a96aa59421037b36f7b475e1edbcceb2d7f34db2b0fd3b93184ce8d2383a2a80adf5849a2d3321027071070b5209664552ff367d69b34b3e55184c1a68243de3ba497a30d81ef0f253aee803000000000000695121031438600b1acd6a333c0a0f3166f2075c8f680ec9b07162d4cb1ca496c85c85ea21032f7beba921aef3b08d96a7cd719890c00caf1846f3c5272b37cea5b3c290369d21027071070b5209664552ff367d69b34b3e55184c1a68243de3ba497a30d81ef0f253aee803000000000000695121022538600b1acd6a333c4d0e3131d26525fb0d7de590020df4bf74c1b6890ccc8321020f169eda558e83d9eefd87ac1ff7e4a869dd38239da6484f5ea0c293a4ff441821027071070b5209664552ff367d69b34b3e55184c1a68243de3ba497a30d81ef0f253aeea621c00000000001600140c2fab963393f571f53cb47674cee309536386e400000000",
+    "btc_in": 1865330,
+    "btc_out": 4000,
+    "btc_change": 1860330,
+    "btc_fee": 1000,
+    "data": "434e5452505254591e851a6b49d200fb00000000000000000060588f412062726f6164636173742074657874206c6f6e6720656e6f756768207468617420746865206d6573736167652063616e6e6f742066697420696e206f6e65204f505f52455455524e206f7574707574206f66206569676874792062797465732c20736f2074686520415049206d757374207069636b20616e6f7468657220656e636f64696e6720666f722069742e",
+    "lock_scripts": [
+     "00140c2fab963393f571f53cb47674cee309536386e4"
+    ],
+    "inputs_values": [
+     1865330
+    ],
+    "signed_tx_estimated_size": {
+     "vsize": 566,
+     "adjusted_vsize": 1605,
+     "sigops_count": 321
+    },
+    "psbt": "cHNidP8BAP0aAgIAAAABCjiVNxge8Q64/BGDHJvzqis1C3eFkMtHI5w5KcPBoBgBAAAAAP////8F6AMAAAAAAABpUSECFDhgCxrNajM8c+JfdJu3JQANfeWQAg30v3Sh7gZN7A4hAm1k8bsx7eKqmt3zyWeDxMQGs18D+MgnOjnI4ufMnjCOIQJwcQcLUglmRVL/Nn1ps0s+VRhMGmgkPeO6SXow2B7w8lOu6AMAAAAAAABpUSECFDhgCxrNajM8TRMtevIIQIh+HIL1Im6V0RquwqlqpZQhA3s297R14e28zrLX802ysP07kxhM6NI4OiqArfWEmi0zIQJwcQcLUglmRVL/Nn1ps0s+VRhMGmgkPeO6SXow2B7w8lOu6AMAAAAAAABpUSEDFDhgCxrNajM8Cg8xZvIHXI9oDsmwcWLUyxyklshcheohAy9766khrvOwjZanzXGYkMAMrxhG88UnKzfOpbPCkDadIQJwcQcLUglmRVL/Nn1ps0s+VRhMGmgkPeO6SXow2B7w8lOu6AMAAAAAAABpUSECJThgCxrNajM8TQ4xMdJlJfsNfeWQAg30v3TBtokMzIMhAg8WntpVjoPZ7v2HrB/35Khp3TgjnaZIT16gwpOk/0QYIQJwcQcLUglmRVL/Nn1ps0s+VRhMGmgkPeO6SXow2B7w8lOu6mIcAAAAAAAWABQML6uWM5P1cfU8tHZ0zuMJU2OG5AAAAAAAAAAAAAAA",
+    "params": {
+     "source": "bc1qpsh6h93nj06hrafuk3m8fnhrp9fk8phyfhnsgf",
+     "timestamp": 1800000000,
+     "value": 0,
+     "fee_fraction": 0,
+     "text": "A broadcast text long enough that the message cannot fit in one OP_RETURN output of eighty bytes, so the API must pick another encoding for it.",
+     "mime_type": "",
+     "skip_validation": true
+    },
+    "name": "broadcast"
+   }
+  },
+  {
+   "id": "broadcast-long-multisig",
+   "source_kind": "p2pkh",
+   "source": "1HpLttkqSG28MexMJNKmFgeBcz95wGeUMb",
+   "endpoint": "broadcast",
+   "request": {
+    "timestamp": 1800000000,
+    "value": 0,
+    "fee_fraction": 0,
+    "text": "A broadcast text long enough that the message cannot fit in one OP_RETURN output of eighty bytes, so the API must pick another encoding for it.",
+    "encoding": "multisig"
+   },
+   "result": {
+    "rawtransaction": "02000000019fde7143417c99fba1a024c77fd03ea2f89a10834ae074e02e2e9eca9dd71da10000000000ffffffff05e80300000000000069512103ad06cb7d5b432e8af28e3e47ab053a6917f678ac353f314735fa58bfa51897a32103dd20fe87418309eba5fdfae5cae9f6586fa6298d114aaefc59d694ab739aa9582103449f272b1f3fad7f4efcfaef337127530a19653939de68f09c759606e48bbfc253aee80300000000000069512103ad06cb7d5b432e8af2b0cf35a56c850c9f8519cb501f52265b9457930a3fde622103cb72f888058f06fdf192dedfe0d8826152866ec20150b1fc4a9edbb93b9eb42f2103449f272b1f3fad7f4efcfaef337127530a19653939de68f09c759606e48bbfc253aee80300000000000069512102ad06cb7d5b432e8af2f7d329b96c8a1098930b80154c5e6741925dc76b09fea721039f3fe49551c018f1b2b6aee1dcf2a25c65ba6ec81a47aeed57d0d3ff7d94afd32103449f272b1f3fad7f4efcfaef337127530a19653939de68f09c759606e48bbfc253aee803000000000000695121029c06cb7d5b432e8af2b0d229ee4ce869ecf678ac353f314735fa38e72a59b7482103bf5291e625e06898d1dd8e80b29dd63400c84ead7424c1893ebeb4df1bfbdd022103449f272b1f3fad7f4efcfaef337127530a19653939de68f09c759606e48bbfc253aee4160000000000001976a914b8762b851f4ac8e647eccdbd9e0c41466ce7e31288ac00000000",
+    "btc_in": 10860,
+    "btc_out": 4000,
+    "btc_change": 5860,
+    "btc_fee": 1000,
+    "data": "434e5452505254591e851a6b49d200fb00000000000000000060588f412062726f6164636173742074657874206c6f6e6720656e6f756768207468617420746865206d6573736167652063616e6e6f742066697420696e206f6e65204f505f52455455524e206f7574707574206f66206569676874792062797465732c20736f2074686520415049206d757374207069636b20616e6f7468657220656e636f64696e6720666f722069742e",
+    "lock_scripts": [
+     "76a914b8762b851f4ac8e647eccdbd9e0c41466ce7e31288ac"
+    ],
+    "inputs_values": [
+     10860
+    ],
+    "signed_tx_estimated_size": {
+     "vsize": 648,
+     "adjusted_vsize": 1620,
+     "sigops_count": 324
+    },
+    "psbt": "cHNidP8BAP0dAgIAAAABn95xQ0F8mfuhoCTHf9A+oviaEINK4HTgLi6eyp3XHaEAAAAAAP////8F6AMAAAAAAABpUSEDrQbLfVtDLoryjj5HqwU6aRf2eKw1PzFHNfpYv6UYl6MhA90g/odBgwnrpf365crp9lhvpimNEUqu/FnWlKtzmqlYIQNEnycrHz+tf078+u8zcSdTChllOTneaPCcdZYG5Iu/wlOu6AMAAAAAAABpUSEDrQbLfVtDLorysM81pWyFDJ+FGctQH1ImW5RXkwo/3mIhA8ty+IgFjwb98ZLe3+DYgmFShm7CAVCx/Eqe27k7nrQvIQNEnycrHz+tf078+u8zcSdTChllOTneaPCcdZYG5Iu/wlOu6AMAAAAAAABpUSECrQbLfVtDLory99MpuWyKEJiTC4AVTF5nQZJdx2sJ/qchA58/5JVRwBjxsrau4dzyolxlum7IGkeu7VfQ0/99lK/TIQNEnycrHz+tf078+u8zcSdTChllOTneaPCcdZYG5Iu/wlOu6AMAAAAAAABpUSECnAbLfVtDLorysNIp7kzoaez2eKw1PzFHNfo45ypZt0ghA79SkeYl4GiY0d2OgLKd1jQAyE6tdCTBiT6+tN8b+90CIQNEnycrHz+tf078+u8zcSdTChllOTneaPCcdZYG5Iu/wlOu5BYAAAAAAAAZdqkUuHYrhR9KyOZH7M29ngxBRmzn4xKIrAAAAAAAAAAAAAAA",
+    "params": {
+     "source": "1HpLttkqSG28MexMJNKmFgeBcz95wGeUMb",
+     "timestamp": 1800000000,
+     "value": 0,
+     "fee_fraction": 0,
+     "text": "A broadcast text long enough that the message cannot fit in one OP_RETURN output of eighty bytes, so the API must pick another encoding for it.",
+     "mime_type": "",
+     "skip_validation": true
+    },
+    "name": "broadcast"
+   }
+  },
+  {
+   "id": "broadcast-taproot-envelope-p2wpkh",
+   "source_kind": "p2wpkh",
+   "source": "bc1qpsh6h93nj06hrafuk3m8fnhrp9fk8phyfhnsgf",
+   "endpoint": "broadcast",
+   "request": {
+    "timestamp": 1800000000,
+    "value": 0,
+    "fee_fraction": 0,
+    "text": "A broadcast text long enough that the message cannot fit in one OP_RETURN output of eighty bytes, so the API must pick another encoding for it.",
+    "encoding": "taproot"
+   },
+   "result": {
+    "rawtransaction": "02000000010a389537181ef10eb8fc11831c9bf3aa2b350b778590cb47239c3929c3c1a0180100000000ffffffff02b90100000000000022512054ab5e9d4e5a0bf0cdb4c9d7be9642ffee66500faa5435d4e2b66b256d0bb09fee721c00000000001600140c2fab963393f571f53cb47674cee309536386e400000000",
+    "btc_in": 1865330,
+    "btc_out": 441,
+    "btc_change": 1864430,
+    "btc_fee": 459,
+    "data": "434e5452505254591e851a6b49d200fb00000000000000000060588f412062726f6164636173742074657874206c6f6e6720656e6f756768207468617420746865206d6573736167652063616e6e6f742066697420696e206f6e65204f505f52455455524e206f7574707574206f66206569676874792062797465732c20736f2074686520415049206d757374207069636b20616e6f7468657220656e636f64696e6720666f722069742e",
+    "lock_scripts": [
+     "00140c2fab963393f571f53cb47674cee309536386e4"
+    ],
+    "inputs_values": [
+     1865330
+    ],
+    "signed_tx_estimated_size": {
+     "vsize": 153,
+     "adjusted_vsize": 153,
+     "sigops_count": 1
+    },
+    "reveal_rawtransaction": "0200000001250e85ece1d06d858cb8885c25f15dcc01ef82f3d13266ac7321642e5252f6980000000000ffffffff0100000000000000000a6a08434e54525052545900000000",
+    "envelope_script": "00634ca31e851a6b49d200fb00000000000000000060588f412062726f6164636173742074657874206c6f6e6720656e6f756768207468617420746865206d6573736167652063616e6e6f742066697420696e206f6e65204f505f52455455524e206f7574707574206f66206569676874792062797465732c20736f2074686520415049206d757374207069636b20616e6f7468657220656e636f64696e6720666f722069742e68207071070b5209664552ff367d69b34b3e55184c1a68243de3ba497a30d81ef0f2ac",
+    "reveal_control_block": "c17071070b5209664552ff367d69b34b3e55184c1a68243de3ba497a30d81ef0f2",
+    "reveal_pubkey": "7071070b5209664552ff367d69b34b3e55184c1a68243de3ba497a30d81ef0f2",
+    "reveal_lock_scripts": [
+     "512054ab5e9d4e5a0bf0cdb4c9d7be9642ffee66500faa5435d4e2b66b256d0bb09f"
+    ],
+    "reveal_inputs_values": [
+     441
+    ],
+    "psbt": "cHNidP8BAH0CAAAAAQo4lTcYHvEOuPwRgxyb86orNQt3hZDLRyOcOSnDwaAYAQAAAAD/////ArkBAAAAAAAAIlEgVKtenU5aC/DNtMnXvpZC/+5mUA+qVDXU4rZrJW0LsJ/uchwAAAAAABYAFAwvq5Yzk/Vx9Ty0dnTO4wlTY4bkAAAAAAAAAAA=",
+    "params": {
+     "source": "bc1qpsh6h93nj06hrafuk3m8fnhrp9fk8phyfhnsgf",
+     "timestamp": 1800000000,
+     "value": 0,
+     "fee_fraction": 0,
+     "text": "A broadcast text long enough that the message cannot fit in one OP_RETURN output of eighty bytes, so the API must pick another encoding for it.",
+     "mime_type": "",
+     "skip_validation": true
+    },
+    "name": "broadcast"
+   }
+  },
+  {
+   "id": "broadcast-taproot-envelope-p2tr",
+   "source_kind": "p2tr",
+   "source": "bc1psy4gpmc6gduk4pxsp72un74hzldg0vaxs9xfj789xes35w25aa3q3plrwp",
+   "endpoint": "broadcast",
+   "request": {
+    "timestamp": 1800000000,
+    "value": 0,
+    "fee_fraction": 0,
+    "text": "A broadcast text long enough that the message cannot fit in one OP_RETURN output of eighty bytes, so the API must pick another encoding for it.",
+    "encoding": "taproot"
+   },
+   "result": {
+    "rawtransaction": "0200000001650b989b996d9c7e6fb693d0b70f8ec2c4fd39179012f1c42c874f9b1e1eac580100000000ffffffff02b901000000000000225120a8dfc265394c57713e72c9cf90a1c74a8e8930a9e1f7ff046c771427aac2e0460a59000000000000225120812a80ef1a43796a84d00f95c9fab717da87b3a6814c9978e536611a3954ef6200000000",
+    "btc_in": 23700,
+    "btc_out": 441,
+    "btc_change": 22794,
+    "btc_fee": 465,
+    "data": "434e5452505254591e851a6b49d200fb00000000000000000060588f412062726f6164636173742074657874206c6f6e6720656e6f756768207468617420746865206d6573736167652063616e6e6f742066697420696e206f6e65204f505f52455455524e206f7574707574206f66206569676874792062797465732c20736f2074686520415049206d757374207069636b20616e6f7468657220656e636f64696e6720666f722069742e",
+    "lock_scripts": [
+     "5120812a80ef1a43796a84d00f95c9fab717da87b3a6814c9978e536611a3954ef62"
+    ],
+    "inputs_values": [
+     23700
+    ],
+    "signed_tx_estimated_size": {
+     "vsize": 155,
+     "adjusted_vsize": 155,
+     "sigops_count": 0
+    },
+    "reveal_rawtransaction": "02000000010d5a403fac48de7bc504a59d87d676e34b73599d6ce10c1ba65ff559e85da82a0000000000ffffffff0100000000000000000a6a08434e54525052545900000000",
+    "envelope_script": "00634ca31e851a6b49d200fb00000000000000000060588f412062726f6164636173742074657874206c6f6e6720656e6f756768207468617420746865206d6573736167652063616e6e6f742066697420696e206f6e65204f505f52455455524e206f7574707574206f66206569676874792062797465732c20736f2074686520415049206d757374207069636b20616e6f7468657220656e636f64696e6720666f722069742e6820812a80ef1a43796a84d00f95c9fab717da87b3a6814c9978e536611a3954ef62ac",
+    "reveal_control_block": "c0812a80ef1a43796a84d00f95c9fab717da87b3a6814c9978e536611a3954ef62",
+    "reveal_pubkey": "812a80ef1a43796a84d00f95c9fab717da87b3a6814c9978e536611a3954ef62",
+    "reveal_lock_scripts": [
+     "5120a8dfc265394c57713e72c9cf90a1c74a8e8930a9e1f7ff046c771427aac2e046"
+    ],
+    "reveal_inputs_values": [
+     441
+    ],
+    "psbt": "cHNidP8BAIkCAAAAAWULmJuZbZx+b7aT0LcPjsLE/TkXkBLxxCyHT5seHqxYAQAAAAD/////ArkBAAAAAAAAIlEgqN/CZTlMV3E+csnPkKHHSo6JMKnh9/8EbHcUJ6rC4EYKWQAAAAAAACJRIIEqgO8aQ3lqhNAPlcn6txfah7OmgUyZeOU2YRo5VO9iAAAAAAAAAAA=",
+    "params": {
+     "source": "bc1psy4gpmc6gduk4pxsp72un74hzldg0vaxs9xfj789xes35w25aa3q3plrwp",
+     "timestamp": 1800000000,
+     "value": 0,
+     "fee_fraction": 0,
+     "text": "A broadcast text long enough that the message cannot fit in one OP_RETURN output of eighty bytes, so the API must pick another encoding for it.",
+     "mime_type": "",
+     "skip_validation": true
+    },
+    "name": "broadcast"
+   }
+  },
+  {
+   "id": "destroy",
+   "source_kind": "p2wpkh",
+   "source": "bc1qpsh6h93nj06hrafuk3m8fnhrp9fk8phyfhnsgf",
+   "endpoint": "destroy",
+   "request": {
+    "asset": "XCP",
+    "quantity": 1000,
+    "tag": "gone"
+   },
+   "result": {
+    "rawtransaction": "02000000010a389537181ef10eb8fc11831c9bf3aa2b350b778590cb47239c3929c3c1a0180100000000ffffffff0200000000000000001f6a1d6a357a0d18cf6c3e0b6d67451fd26525fa0d7de590020df75713aed8ec8a721c00000000001600140c2fab963393f571f53cb47674cee309536386e400000000",
+    "btc_in": 1865330,
+    "btc_out": 0,
+    "btc_change": 1864330,
+    "btc_fee": 1000,
+    "data": "434e5452505254596e000000000000000100000000000003e8676f6e65",
+    "lock_scripts": [
+     "00140c2fab963393f571f53cb47674cee309536386e4"
+    ],
+    "inputs_values": [
+     1865330
+    ],
+    "signed_tx_estimated_size": {
+     "vsize": 150,
+     "adjusted_vsize": 150,
+     "sigops_count": 1
+    },
+    "psbt": "cHNidP8BAHoCAAAAAQo4lTcYHvEOuPwRgxyb86orNQt3hZDLRyOcOSnDwaAYAQAAAAD/////AgAAAAAAAAAAH2odajV6DRjPbD4LbWdFH9JlJfoNfeWQAg33VxOu2OyKchwAAAAAABYAFAwvq5Yzk/Vx9Ty0dnTO4wlTY4bkAAAAAAAAAAA=",
+    "params": {
+     "source": "bc1qpsh6h93nj06hrafuk3m8fnhrp9fk8phyfhnsgf",
+     "asset": "XCP",
+     "quantity": 1000,
+     "tag": "gone",
+     "skip_validation": true,
+     "asset_info": {
+      "asset_longname": null,
+      "description": "The Counterparty protocol native currency",
+      "issuer": null,
+      "divisible": true,
+      "locked": true,
+      "owner": null
+     },
+     "quantity_normalized": "0.00001000"
+    },
+    "name": "destroy"
+   }
+  },
+  {
+   "id": "sweep",
+   "source_kind": "p2wpkh",
+   "source": "bc1qpsh6h93nj06hrafuk3m8fnhrp9fk8phyfhnsgf",
+   "endpoint": "sweep",
+   "request": {
+    "destination": "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4",
+    "flags": 3,
+    "memo": ""
+   },
+   "result": {
+    "rawtransaction": "02000000010a389537181ef10eb8fc11831c9bf3aa2b350b778590cb47239c3929c3c1a0180100000000ffffffff020000000000000000256a236a357a0d18cf6c3e61ee31461fa77b531314ec73445699e8faa57215aafd8f34c09d9a8a721c00000000001600140c2fab963393f571f53cb47674cee309536386e400000000",
+    "btc_in": 1865330,
+    "btc_out": 0,
+    "btc_change": 1864330,
+    "btc_fee": 1000,
+    "data": "434e5452505254590483560300751e76e8199196d454941c45d1b3a323f1433bd60340",
+    "lock_scripts": [
+     "00140c2fab963393f571f53cb47674cee309536386e4"
+    ],
+    "inputs_values": [
+     1865330
+    ],
+    "signed_tx_estimated_size": {
+     "vsize": 156,
+     "adjusted_vsize": 156,
+     "sigops_count": 1
+    },
+    "psbt": "cHNidP8BAIACAAAAAQo4lTcYHvEOuPwRgxyb86orNQt3hZDLRyOcOSnDwaAYAQAAAAD/////AgAAAAAAAAAAJWojajV6DRjPbD5h7jFGH6d7UxMU7HNEVpno+qVyFar9jzTAnZqKchwAAAAAABYAFAwvq5Yzk/Vx9Ty0dnTO4wlTY4bkAAAAAAAAAAA=",
+    "params": {
+     "source": "bc1qpsh6h93nj06hrafuk3m8fnhrp9fk8phyfhnsgf",
+     "destination": "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4",
+     "flags": 3,
+     "memo": "",
+     "skip_validation": true
+    },
+    "name": "sweep",
+    "xcp_fee": 5400000
+   }
+  },
+  {
+   "id": "dispenser-open",
+   "source_kind": "p2wpkh",
+   "source": "bc1qpsh6h93nj06hrafuk3m8fnhrp9fk8phyfhnsgf",
+   "endpoint": "dispenser",
+   "request": {
+    "asset": "XCP",
+    "give_quantity": 1000,
+    "escrow_quantity": 10000,
+    "mainchainrate": 5000,
+    "status": 0
+   },
+   "result": {
+    "rawtransaction": "02000000010a389537181ef10eb8fc11831c9bf3aa2b350b778590cb47239c3929c3c1a0180100000000ffffffff0200000000000000002c6a2a6a357a0d18cf6c3e696d67451fd26525fa0d7de590020df75774c1b6890ccc28069eda558e83d9fd75878a721c00000000001600140c2fab963393f571f53cb47674cee309536386e400000000",
+    "btc_in": 1865330,
+    "btc_out": 0,
+    "btc_change": 1864330,
+    "btc_fee": 1000,
+    "data": "434e5452505254590c000000000000000100000000000003e80000000000002710000000000000138800",
+    "lock_scripts": [
+     "00140c2fab963393f571f53cb47674cee309536386e4"
+    ],
+    "inputs_values": [
+     1865330
+    ],
+    "signed_tx_estimated_size": {
+     "vsize": 163,
+     "adjusted_vsize": 163,
+     "sigops_count": 1
+    },
+    "psbt": "cHNidP8BAIcCAAAAAQo4lTcYHvEOuPwRgxyb86orNQt3hZDLRyOcOSnDwaAYAQAAAAD/////AgAAAAAAAAAALGoqajV6DRjPbD5pbWdFH9JlJfoNfeWQAg33V3TBtokMzCgGntpVjoPZ/XWHinIcAAAAAAAWABQML6uWM5P1cfU8tHZ0zuMJU2OG5AAAAAAAAAAA",
+    "params": {
+     "source": "bc1qpsh6h93nj06hrafuk3m8fnhrp9fk8phyfhnsgf",
+     "asset": "XCP",
+     "give_quantity": 1000,
+     "escrow_quantity": 10000,
+     "mainchainrate": 5000,
+     "status": 0,
+     "open_address": null,
+     "oracle_address": null,
+     "skip_validation": true,
+     "asset_info": {
+      "asset_longname": null,
+      "description": "The Counterparty protocol native currency",
+      "issuer": null,
+      "divisible": true,
+      "locked": true,
+      "owner": null
+     },
+     "give_quantity_normalized": "0.00001000",
+     "escrow_quantity_normalized": "0.00010000"
+    },
+    "name": "dispenser"
+   }
+  },
+  {
+   "id": "dispense",
+   "source_kind": "p2wpkh",
+   "source": "bc1qpsh6h93nj06hrafuk3m8fnhrp9fk8phyfhnsgf",
+   "endpoint": "dispense",
+   "request": {
+    "dispenser": "1BvBMSEYstWetqTFn5Au4m4GFg7xJaNVN2",
+    "quantity": 5000
+   },
+   "result": {
+    "rawtransaction": "02000000010a389537181ef10eb8fc11831c9bf3aa2b350b778590cb47239c3929c3c1a0180100000000ffffffff0388130000000000001976a91477bff20c60e522dfaa3350c39b030a5d004e839a88ac00000000000000000c6a0a6a357a0d18cf6c3e686d025f1c00000000001600140c2fab963393f571f53cb47674cee309536386e400000000",
+    "btc_in": 1865330,
+    "btc_out": 5000,
+    "btc_change": 1859330,
+    "btc_fee": 1000,
+    "data": "434e5452505254590d00",
+    "lock_scripts": [
+     "00140c2fab963393f571f53cb47674cee309536386e4"
+    ],
+    "inputs_values": [
+     1865330
+    ],
+    "signed_tx_estimated_size": {
+     "vsize": 165,
+     "adjusted_vsize": 165,
+     "sigops_count": 5
+    },
+    "psbt": "cHNidP8BAIkCAAAAAQo4lTcYHvEOuPwRgxyb86orNQt3hZDLRyOcOSnDwaAYAQAAAAD/////A4gTAAAAAAAAGXapFHe/8gxg5SLfqjNQw5sDCl0AToOaiKwAAAAAAAAAAAxqCmo1eg0Yz2w+aG0CXxwAAAAAABYAFAwvq5Yzk/Vx9Ty0dnTO4wlTY4bkAAAAAAAAAAAA",
+    "params": {
+     "quantity": 5000,
+     "skip_validation": true,
+     "address": "bc1qpsh6h93nj06hrafuk3m8fnhrp9fk8phyfhnsgf",
+     "dispenser": "1BvBMSEYstWetqTFn5Au4m4GFg7xJaNVN2",
+     "quantity_normalized": "0.00005000"
+    },
+    "name": "dispense"
+   }
+  },
+  {
+   "id": "fairminter",
+   "source_kind": "p2wpkh",
+   "source": "bc1qpsh6h93nj06hrafuk3m8fnhrp9fk8phyfhnsgf",
+   "endpoint": "fairminter",
+   "request": {
+    "asset": "FROGVECTORC",
+    "price": 10,
+    "quantity_by_price": 1,
+    "hard_cap": 1000
+   },
+   "result": {
+    "rawtransaction": "02000000010a389537181ef10eb8fc11831c9bf3aa2b350b778590cb47239c3929c3c1a0180100000000ffffffff020000000000000000296a276a357a0d18cf6c3e3ffe7c451d0af916535b71e59a030df4a67729b6890ccc0f166a2ea17be3998a721c00000000001600140c2fab963393f571f53cb47674cee309536386e400000000",
+    "btc_in": 1865330,
+    "btc_out": 0,
+    "btc_change": 1864330,
+    "btc_fee": 1000,
+    "data": "434e5452505254595a931b0002d89c33a8560c000a0100001903e8000000000000f4f4f4f56040",
+    "lock_scripts": [
+     "00140c2fab963393f571f53cb47674cee309536386e4"
+    ],
+    "inputs_values": [
+     1865330
+    ],
+    "signed_tx_estimated_size": {
+     "vsize": 160,
+     "adjusted_vsize": 160,
+     "sigops_count": 1
+    },
+    "psbt": "cHNidP8BAIQCAAAAAQo4lTcYHvEOuPwRgxyb86orNQt3hZDLRyOcOSnDwaAYAQAAAAD/////AgAAAAAAAAAAKWonajV6DRjPbD4//nxFHQr5FlNbceWaAw30pncptokMzA8Wai6he+OZinIcAAAAAAAWABQML6uWM5P1cfU8tHZ0zuMJU2OG5AAAAAAAAAAA",
+    "params": {
+     "source": "bc1qpsh6h93nj06hrafuk3m8fnhrp9fk8phyfhnsgf",
+     "asset": "FROGVECTORC",
+     "asset_parent": "",
+     "price": 10,
+     "quantity_by_price": 1,
+     "max_mint_per_tx": 0,
+     "max_mint_per_address": 0,
+     "hard_cap": 1000,
+     "premint_quantity": 0,
+     "start_block": 0,
+     "end_block": 0,
+     "soft_cap": 0,
+     "soft_cap_deadline_block": 0,
+     "minted_asset_commission": 0,
+     "burn_payment": false,
+     "lock_description": false,
+     "lock_quantity": false,
+     "divisible": true,
+     "description": "",
+     "mime_type": "",
+     "pool_quantity": 0,
+     "lp_asset": "",
+     "skip_validation": true,
+     "price_normalized": "10.0000000000000000",
+     "hard_cap_normalized": "0.00001000",
+     "soft_cap_normalized": "0.00000000",
+     "quantity_by_price_normalized": "0.00000001",
+     "max_mint_per_tx_normalized": "0.00000000",
+     "max_mint_per_address_normalized": "0.00000000",
+     "premint_quantity_normalized": "0.00000000",
+     "pool_quantity_normalized": "0.00000000"
+    },
+    "name": "fairminter"
+   }
+  },
+  {
+   "id": "fairmint",
+   "source_kind": "p2wpkh",
+   "source": "bc1qpsh6h93nj06hrafuk3m8fnhrp9fk8phyfhnsgf",
+   "endpoint": "fairmint",
+   "request": {
+    "asset": "LETITSNOW",
+    "quantity": 1
+   },
+   "result": {
+    "rawtransaction": "02000000010a389537181ef10eb8fc11831c9bf3aa2b350b778590cb47239c3929c3c1a0180100000000ffffffff020000000000000000166a146a357a0d18cf6c3e3eef7c451fd07a9150f9ebe48a721c00000000001600140c2fab963393f571f53cb47674cee309536386e400000000",
+    "btc_in": 1865330,
+    "btc_out": 0,
+    "btc_change": 1864330,
+    "btc_fee": 1000,
+    "data": "434e5452505254595b821b0000021fb4abf49601",
+    "lock_scripts": [
+     "00140c2fab963393f571f53cb47674cee309536386e4"
+    ],
+    "inputs_values": [
+     1865330
+    ],
+    "signed_tx_estimated_size": {
+     "vsize": 141,
+     "adjusted_vsize": 141,
+     "sigops_count": 1
+    },
+    "psbt": "cHNidP8BAHECAAAAAQo4lTcYHvEOuPwRgxyb86orNQt3hZDLRyOcOSnDwaAYAQAAAAD/////AgAAAAAAAAAAFmoUajV6DRjPbD4+73xFH9B6kVD56+SKchwAAAAAABYAFAwvq5Yzk/Vx9Ty0dnTO4wlTY4bkAAAAAAAAAAA=",
+    "params": {
+     "source": "bc1qpsh6h93nj06hrafuk3m8fnhrp9fk8phyfhnsgf",
+     "asset": "LETITSNOW",
+     "quantity": 1,
+     "skip_validation": true,
+     "asset_info": {
+      "asset_longname": null,
+      "description": "youtube/wiVbEXigVtY",
+      "issuer": "1BH9sBVQ645gx2D3pfkc95SSvvEXpFhw2N",
+      "divisible": false,
+      "locked": false,
+      "owner": "1BH9sBVQ645gx2D3pfkc95SSvvEXpFhw2N"
+     },
+     "quantity_normalized": "1"
+    },
+    "name": "fairmint"
+   }
+  },
+  {
+   "id": "attach",
+   "source_kind": "p2wpkh",
+   "source": "bc1qpsh6h93nj06hrafuk3m8fnhrp9fk8phyfhnsgf",
+   "endpoint": "attach",
+   "request": {
+    "asset": "XCP",
+    "quantity": 1000
+   },
+   "result": {
+    "rawtransaction": "02000000010a389537181ef10eb8fc11831c9bf3aa2b350b778590cb47239c3929c3c1a0180100000000ffffffff0322020000000000001600140c2fab963393f571f53cb47674cee309536386e40000000000000000146a126a357a0d18cf6c3e0035241563e35515cb7168701c00000000001600140c2fab963393f571f53cb47674cee309536386e400000000",
+    "btc_in": 1865330,
+    "btc_out": 546,
+    "btc_change": 1863784,
+    "btc_fee": 1000,
+    "data": "434e545250525459655843507c313030307c",
+    "lock_scripts": [
+     "00140c2fab963393f571f53cb47674cee309536386e4"
+    ],
+    "inputs_values": [
+     1865330
+    ],
+    "signed_tx_estimated_size": {
+     "vsize": 170,
+     "adjusted_vsize": 170,
+     "sigops_count": 1
+    },
+    "psbt": "cHNidP8BAI4CAAAAAQo4lTcYHvEOuPwRgxyb86orNQt3hZDLRyOcOSnDwaAYAQAAAAD/////AyICAAAAAAAAFgAUDC+rljOT9XH1PLR2dM7jCVNjhuQAAAAAAAAAABRqEmo1eg0Yz2w+ADUkFWPjVRXLcWhwHAAAAAAAFgAUDC+rljOT9XH1PLR2dM7jCVNjhuQAAAAAAAAAAAA=",
+    "params": {
+     "source": "bc1qpsh6h93nj06hrafuk3m8fnhrp9fk8phyfhnsgf",
+     "asset": "XCP",
+     "quantity": 1000,
+     "utxo_value": null,
+     "destination_vout": null,
+     "skip_validation": true,
+     "asset_info": {
+      "asset_longname": null,
+      "description": "The Counterparty protocol native currency",
+      "issuer": null,
+      "divisible": true,
+      "locked": true,
+      "owner": null
+     },
+     "quantity_normalized": "0.00001000"
+    },
+    "name": "attach",
+    "xcp_fee": 0
+   }
+  },
+  {
+   "id": "bet",
+   "source_kind": "p2pkh",
+   "source": "1HpLttkqSG28MexMJNKmFgeBcz95wGeUMb",
+   "endpoint": "bet",
+   "request": {
+    "feed_address": "1BvBMSEYstWetqTFn5Au4m4GFg7xJaNVN2",
+    "bet_type": 2,
+    "deadline": 1800000000,
+    "wager_quantity": 1000,
+    "counterwager_quantity": 1000,
+    "expiration": 100
+   },
+   "result": {
+    "rawtransaction": "02000000019fde7143417c99fba1a024c77fd03ea2f89a10834ae074e02e2e9eca9dd71da10000000000ffffffff0322020000000000001976a91477bff20c60e522dfaa3350c39b030a5d004e839a88ac0000000000000000316a2fd30bd17b594128878390b936899ee869ecf678ac353cd94735fa38e72a5a5fbf5291e625e06898d1dd9d30b29dd65062240000000000001976a914b8762b851f4ac8e647eccdbd9e0c41466ce7e31288ac00000000",
+    "btc_in": 10860,
+    "btc_out": 546,
+    "btc_change": 9314,
+    "btc_fee": 1000,
+    "data": "434e5452505254592800026b49d20000000000000003e800000000000003e80000000000000000000013b000000064",
+    "lock_scripts": [
+     "76a914b8762b851f4ac8e647eccdbd9e0c41466ce7e31288ac"
+    ],
+    "inputs_values": [
+     10860
+    ],
+    "signed_tx_estimated_size": {
+     "vsize": 284,
+     "adjusted_vsize": 284,
+     "sigops_count": 8
+    },
+    "psbt": "cHNidP8BALECAAAAAZ/ecUNBfJn7oaAkx3/QPqL4mhCDSuB04C4unsqd1x2hAAAAAAD/////AyICAAAAAAAAGXapFHe/8gxg5SLfqjNQw5sDCl0AToOaiKwAAAAAAAAAADFqL9ML0XtZQSiHg5C5Nome6Gns9nisNTzZRzX6OOcqWl+/UpHmJeBomNHdnTCyndZQYiQAAAAAAAAZdqkUuHYrhR9KyOZH7M29ngxBRmzn4xKIrAAAAAAAAAAAAA==",
+    "params": {
+     "source": "1HpLttkqSG28MexMJNKmFgeBcz95wGeUMb",
+     "feed_address": "1BvBMSEYstWetqTFn5Au4m4GFg7xJaNVN2",
+     "bet_type": 2,
+     "deadline": 1800000000,
+     "wager_quantity": 1000,
+     "counterwager_quantity": 1000,
+     "target_value": null,
+     "leverage": 5040,
+     "expiration": 100,
+     "skip_validation": true
+    },
+    "name": "bet"
+   }
+  }
+ ],
+ "failed": [
+  {
+   "id": "dividend",
+   "endpoint": "dividend",
+   "request": {
+    "quantity_per_unit": 1000,
+    "asset": "PEPECASH",
+    "dividend_asset": "XCP"
+   },
+   "error": "conversion from NoneType to Decimal is not supported"
+  }
+ ]
+}

@@ -94,13 +94,13 @@ test('a lock made after an unlock reaches the shell after it', async () => {
 test('a failed command does not hold up the ones behind it', async () => {
     let n = 0;
     const { H } = load(() => (n++ === 0 ? Promise.reject('locked') : Promise.resolve({ unlocked: false, autopay: false })));
-    const first = H.importKey('1A', 'key').catch((e) => e);
+    const first = H.importKey('a key', false).catch((e) => e);
     const second = H.status();
     assert.equal(await first, 'locked');
     assert.deepEqual(await second, { unlocked: false, autopay: false });
 });
 
-test('lock drops the account and any key on loan at once, before the shell answers', async () => {
+test('lock drops the account at once, before the shell answers', async () => {
     const { H, calls } = load((cmd) => (cmd === 'vault_open' ? Promise.resolve(OPENED) : new Promise(() => {})));
     await H.open('pw', '{}');
     H.lock();
@@ -111,59 +111,52 @@ test('lock drops the account and any key on loan at once, before the shell answe
     assert.equal(calls[1][0], 'vault_lock');
 });
 
-test('a key is on loan only while the function it was fetched for runs', async () => {
-    const { H, calls } = load((cmd) => Promise.resolve(cmd === 'vault_reveal_key' ? 'the key' : OPENED));
-    assert.equal(H.key('1A'), false);
-    let seen = null, other = null;
-    await H.withKey(true, 7, '1A', () => { seen = H.key('1A'); other = H.key('1B'); });
-    assert.deepEqual(calls, [['vault_reveal_key', { testnet: true, index: 7, address: '1A' }]]);
-    assert.equal(seen, 'the key');
-    assert.equal(other, false);
-    assert.equal(H.key('1A'), false);
+test('a private key or the seed is asked for with the password typed for that view', async () => {
+    const { H, calls } = load((cmd) => Promise.resolve(cmd === 'vault_reveal_seed' ? '5eed' : 'the key'));
+    assert.equal(await H.revealKey('pw', true, 7, '1A'), 'the key');
+    assert.equal(await H.revealSeed('pw 2'), '5eed');
+    assert.deepEqual(calls, [
+        ['vault_reveal_key', { password: 'pw', testnet: true, index: 7, address: '1A' }],
+        ['vault_reveal_seed', { password: 'pw 2' }],
+    ]);
 });
 
-test('a lock while a key or the seed is on loan takes it back', async () => {
-    const { H } = load((cmd) => Promise.resolve(cmd === 'vault_reveal_seed' ? '5eed' : 'the key'));
-    let key = null, seed = null;
-    await H.withKey(false, 0, '1A', () => { H.lock(); key = H.key('1A'); });
-    await H.withSeed(() => { H.lock(); seed = H.seed(); });
-    assert.equal(key, false);
-    assert.equal(seed, null);
+test('a refusal to show a secret reaches the caller with its reason', async () => {
+    const { H } = load(() => Promise.reject('wrong-password'));
+    assert.equal(await H.revealKey('no', false, 0, '1A').catch((e) => e), 'wrong-password');
+    assert.equal(await H.revealSeed('no').catch((e) => e), 'wrong-password');
 });
 
-test('a key is taken back when the function throws, and the function still runs when no key came', async () => {
-    const { H } = load(() => Promise.resolve('the key'));
-    await H.withKey(false, 0, '1A', () => { throw new Error('boom'); }).catch(() => {});
-    assert.equal(H.key('1A'), false);
-
-    const refused = load(() => Promise.reject('locked'));
-    let ran = false, seen = null;
-    await refused.H.withKey(false, 0, '1A', () => { ran = true; seen = refused.H.key('1A'); });
-    assert.equal(ran, true);
-    assert.equal(seen, false);
+test('nothing the shell showed stays in the host afterwards', async () => {
+    const { H } = load((cmd) => Promise.resolve(cmd === 'vault_open' ? OPENED : 'a secret value'));
+    await H.open('pw', '{}');
+    await H.revealKey('pw', false, 0, '1A');
+    await H.revealSeed('pw');
+    const held = (value, seen = new Set()) => {
+        if (typeof value === 'string') return value.includes('a secret value');
+        if (!value || (typeof value !== 'object' && typeof value !== 'function') || seen.has(value)) return false;
+        seen.add(value);
+        return Object.keys(value).some((k) => held(value[k], seen));
+    };
+    assert.equal(held(H), false);
+    // The loan the page had before: no way left to read a key between calls.
+    for (const name of ['withKey', 'key', 'withSeed', 'seed']) assert.equal(name in H, false, name);
 });
 
-test('the seed is on loan the same way', async () => {
-    const { H, calls } = load(() => Promise.resolve('5eed'));
-    assert.equal(H.seed(), null);
-    let seen = null;
-    await H.withSeed(() => { seen = H.seed(); });
-    assert.equal(calls[0][0], 'vault_reveal_seed');
-    assert.equal(seen, '5eed');
-    assert.equal(H.seed(), null);
-});
-
-test('Auto-BTCpay is mirrored, and put back when the shell refuses to turn it on', async () => {
+test('Auto-BTCpay is turned on with the password and the two limits, and stays off when the shell refuses', async () => {
     const ok = load(() => Promise.resolve(null));
-    await ok.H.setAutopay(true);
-    assert.deepEqual(ok.calls, [['vault_set_autopay', { on: true }]]);
+    await ok.H.setAutopay(true, 'a password 12', 1000000, 5000000);
+    assert.deepEqual(ok.calls, [['vault_set_autopay', { on: true, password: 'a password 12', perPayment: 1000000, perDay: 5000000 }]]);
     assert.equal(ok.H.session.autopay, true);
     await ok.H.setAutopay(false);
+    assert.deepEqual(ok.calls[1], ['vault_set_autopay', { on: false }]);
     assert.equal(ok.H.session.autopay, false);
 
-    const refused = load(() => Promise.reject('locked'));
-    await refused.H.setAutopay(true);
-    assert.equal(refused.H.session.autopay, false);
+    for (const why of ['locked', 'wrong-password', 'limits']) {
+        const refused = load(() => Promise.reject(why));
+        await assert.rejects(refused.H.setAutopay(true, 'x', 1, 2), (e) => e === why);
+        assert.equal(refused.H.session.autopay, false);
+    }
 });
 
 test('at page start the wallet is locked and the shell is asked whether Auto-BTCpay is on', async () => {
@@ -181,15 +174,19 @@ test('reset locks and turns Auto-BTCpay off', async () => {
 });
 
 test('import, remove, change password and check pass their arguments and give back the answer', async () => {
-    const { H, calls } = load((cmd) => Promise.resolve(cmd === 'vault_check_password' ? true : '{"r":1}'));
-    assert.equal(await H.importKey('1A', 'key'), '{"r":1}');
+    const { H, calls } = load((cmd) => Promise.resolve(cmd === 'vault_check_password' ? true : cmd === 'vault_import_key' ? { address: '1A', record: '{"r":2}' } : '{"r":1}'));
+    // The key goes as typed; the address it belongs to comes back.
+    assert.deepEqual(await H.importKey('p2wpkh:key', true), { address: '1A', record: '{"r":2}' });
+    assert.deepEqual(H.session.imported, ['1A']);
+    await H.importKey('p2wpkh:key', true);
     assert.deepEqual(H.session.imported, ['1A']);
     assert.equal(await H.removeKey('1A'), '{"r":1}');
     assert.deepEqual(H.session.imported, []);
     assert.equal(await H.setPassword('old', 'new', '{"s":1}'), '{"r":1}');
     assert.equal(await H.checkPassword('pw', '{"s":1}'), true);
     assert.deepEqual(calls, [
-        ['vault_import_key', { address: '1A', wif: 'key' }],
+        ['vault_import_key', { key: 'p2wpkh:key', testnet: true }],
+        ['vault_import_key', { key: 'p2wpkh:key', testnet: true }],
         ['vault_remove_key', { address: '1A' }],
         ['vault_set_password', { currentPassword: 'old', newPassword: 'new', record: '{"s":1}' }],
         ['vault_check_password', { password: 'pw', record: '{"s":1}' }],

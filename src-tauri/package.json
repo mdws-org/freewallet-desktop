@@ -1,5 +1,5 @@
 {
-  "name": "freewallet-tauri-shell",
+  "name": "frogwallet-tauri-shell",
   "private": true,
   "type": "module",
   "scripts": {

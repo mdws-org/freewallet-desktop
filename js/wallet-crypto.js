@@ -30,6 +30,12 @@
  * asynchronous, so the page asks for it ahead of the synchronous password code
  * (see prepare). With neither, the derivation is pure JS and the default stays
  * at 310k. See PBKDF2_ITERATIONS.
+ *
+ * Under the Tauri shell a new key is derived with Argon2id instead (64 MiB, 3
+ * passes, 1 lane), which only the shell can run: the descriptor then carries
+ * kdf "argon2id" with m, t and p in place of iter. The page makes such a key
+ * for a backup file; the wallet record's own key is made in the shell
+ * (src-tauri/src/vault.rs). A PBKDF2 descriptor stays readable everywhere.
  */
 (function (root, factory) {
   var C = (typeof require === 'function') ? require('crypto-js') : root.CryptoJS;
@@ -95,15 +101,67 @@
   var MIN_ITERATIONS = 50000;
   var MAX_ITERATIONS = 2000000;
 
+  var PBKDF2 = 'pbkdf2-sha256';
+  var ARGON2ID = 'argon2id';
+  // The Argon2id cost a new key gets under the shell (memory in KiB, passes,
+  // lanes), and the bounds on a stored one. They are the shell's own
+  // (src-tauri/src/vault.rs), which refuses anything outside them.
+  var ARGON2_MEMORY_KIB = 65536;
+  var ARGON2_PASSES = 3;
+  var ARGON2_LANES = 1;
+  var ARGON2_MIN_MEMORY_KIB = 19456;
+  var ARGON2_MAX_MEMORY_KIB = 1048576;
+  var ARGON2_MAX_PASSES = 16;
+  var ARGON2_MAX_LANES = 4;
+
+  function intIn(n, low, high) {
+    return Number.isInteger(n) && n >= low && n <= high;
+  }
+
+  // The derivation a descriptor names and its cost: {kdf, iter} or
+  // {kdf, m, t, p}, or null when it names none this code accepts (an unknown
+  // name, a cost out of bounds, or the other derivation's fields present). A
+  // descriptor with no kdf field is PBKDF2.
+  function costOf(d) {
+    if (!d) return null;
+    var name = (d.kdf === undefined) ? PBKDF2 : d.kdf;
+    if (name === PBKDF2) {
+      return (d.m === undefined && d.t === undefined && d.p === undefined && intIn(d.iter, MIN_ITERATIONS, MAX_ITERATIONS))
+        ? { kdf: PBKDF2, iter: d.iter } : null;
+    }
+    if (name === ARGON2ID) {
+      return (d.iter === undefined && intIn(d.m, ARGON2_MIN_MEMORY_KIB, ARGON2_MAX_MEMORY_KIB) &&
+              intIn(d.t, 1, ARGON2_MAX_PASSES) && intIn(d.p, 1, ARGON2_MAX_LANES))
+        ? { kdf: ARGON2ID, m: d.m, t: d.t, p: d.p } : null;
+    }
+    return null;
+  }
+
+  function sameCost(a, b) {
+    return a.kdf === b.kdf && a.iter === b.iter && a.m === b.m && a.t === b.t && a.p === b.p;
+  }
+
+  // The cost a new key gets: Argon2id where the shell derives, PBKDF2 elsewhere.
+  function defaultCost() {
+    return hostInvoke ? { kdf: ARGON2ID, m: ARGON2_MEMORY_KIB, t: ARGON2_PASSES, p: ARGON2_LANES }
+                      : { kdf: PBKDF2, iter: PBKDF2_ITERATIONS };
+  }
+
+  // Whether a key at this cost is weaker than a new one would be.
+  function weaker(cost) {
+    var d = defaultCost();
+    if (d.kdf === ARGON2ID)
+      return cost.kdf === PBKDF2 || cost.m < d.m || cost.t < d.t;
+    return cost.kdf === PBKDF2 && cost.iter < d.iter;
+  }
+
   // A stored KDF descriptor is only usable if its parameters are well-formed and
   // within sane bounds. Rejecting here turns a hostile or corrupt blob into a
   // clean "wrong password" rather than an unbounded synchronous stall.
   function validParams(descriptor) {
     return !!descriptor &&
       descriptor.v === 2 &&
-      Number.isInteger(descriptor.iter) &&
-      descriptor.iter >= MIN_ITERATIONS &&
-      descriptor.iter <= MAX_ITERATIONS &&
+      costOf(descriptor) !== null &&
       typeof descriptor.salt === 'string' &&
       /^[0-9a-fA-F]{32}$/.test(descriptor.salt) &&
       typeof descriptor.verifier === 'string';
@@ -114,31 +172,33 @@
   }
 
   // Derivations the shell has already made for the password code that is about
-  // to run: {password, salt, iter, hex, fresh}. fresh marks a salt chosen here
+  // to run: {password, salt, cost, hex, fresh}. fresh marks a salt chosen here
   // for a key that does not exist yet; makeCrypto takes it once.
   var prepared = [];
 
-  function findPrepared(password, saltHex, iterations) {
+  function findPrepared(password, saltHex, cost) {
     for (var i = 0; i < prepared.length; i++) {
       var p = prepared[i];
-      if (p.password === password && p.salt === saltHex && p.iter === iterations) return p;
+      if (p.password === password && p.salt === saltHex && sameCost(p.cost, cost)) return p;
     }
     return null;
   }
 
   // Ask the shell for one derivation and keep the answer. Resolves either way:
-  // a failed or malformed answer keeps nothing, and deriveKeys then derives in
-  // JS.
-  function hostDerive(password, saltHex, iterations, fresh) {
+  // a failed or malformed answer keeps nothing. deriveKeys then derives PBKDF2
+  // in JS, and has no Argon2id key to give.
+  function hostDerive(password, saltHex, cost, fresh) {
     return new Promise(function (resolve) {
       var done = function (dk) {
         if (typeof dk === 'string' && /^[0-9a-f]{192}$/.test(dk)) {
-          prepared.push({ password: password, salt: saltHex, iter: iterations, hex: dk, fresh: fresh });
+          prepared.push({ password: password, salt: saltHex, cost: cost, hex: dk, fresh: fresh });
         }
         resolve();
       };
       try {
-        hostInvoke('derive_wallet_key', { password: password, saltHex: saltHex, iterations: iterations })
+        (cost.kdf === ARGON2ID
+          ? hostInvoke('derive_wallet_key_argon2id', { password: password, saltHex: saltHex, memoryKib: cost.m, passes: cost.t, lanes: cost.p })
+          : hostInvoke('derive_wallet_key', { password: password, saltHex: saltHex, iterations: cost.iter }))
           .then(done, function () { resolve(); });
       } catch (e) {
         resolve();
@@ -148,19 +208,19 @@
 
   // Under the Tauri shell, derive ahead of the synchronous password code: for
   // an existing descriptor, so verifyPassword(password, descriptor) is
-  // immediate, and for a new salt when a new key is coming (wantFresh, or the
-  // descriptor is due an upgrade), so makeCrypto(password) is. Returns a
-  // promise that always resolves. Elsewhere it resolves at once, having done
-  // nothing. Call forget() when the password code has run.
+  // immediate, and for a new salt at the default cost when a new key is coming
+  // (wantFresh, or the descriptor is due an upgrade), so makeCrypto(password)
+  // is. Returns a promise that always resolves. Elsewhere it resolves at once,
+  // having done nothing. Call forget() when the password code has run.
   function prepare(password, descriptor, wantFresh) {
     var jobs = [];
     if (hostInvoke && typeof password === 'string' && hasUtf8Form(password)) {
-      var existing = validParams(descriptor);
+      var existing = validParams(descriptor) ? costOf(descriptor) : null;
       if (existing) {
-        jobs.push(hostDerive(password, descriptor.salt.toLowerCase(), descriptor.iter, false));
+        jobs.push(hostDerive(password, descriptor.salt.toLowerCase(), existing, false));
       }
-      if (wantFresh || (existing && descriptor.iter < PBKDF2_ITERATIONS)) {
-        jobs.push(hostDerive(password, randomHex(SALT_BYTES), PBKDF2_ITERATIONS, true));
+      if (wantFresh || (existing && weaker(existing))) {
+        jobs.push(hostDerive(password, randomHex(SALT_BYTES), defaultCost(), true));
       }
     }
     return Promise.all(jobs).then(function () {});
@@ -171,12 +231,16 @@
   }
 
   // Derive the AES key, the MAC key, and the verifier from a password and stored
-  // KDF params. Returns a keyset {enc, mac} plus the hex verifier. The password
-  // leaves the page only for the shell's derivation (prepare).
-  function deriveKeys(password, saltHex, iterations) {
-    var dk, ready = findPrepared(password, String(saltHex).toLowerCase(), iterations);
+  // KDF params. Returns a keyset {enc, mac} plus the hex verifier, or null for
+  // an Argon2id key the shell has not derived (prepare): the page cannot. The
+  // password leaves the page only for the shell's derivation.
+  function deriveKeysAt(password, saltHex, cost) {
+    var iterations = cost.iter;
+    var dk, ready = findPrepared(password, String(saltHex).toLowerCase(), cost);
     if (ready) {
       dk = CryptoJS.enc.Hex.parse(ready.hex);
+    } else if (cost.kdf === ARGON2ID) {
+      return null;
     } else if (nodeCrypto && typeof password === 'string' && hasUtf8Form(password)) {
       // crypto-js reads a string password as UTF-8, so the same bytes go in.
       var buf = nodeCrypto.pbkdf2Sync(NodeBuffer.from(password, 'utf8'), NodeBuffer.from(saltHex, 'hex'),
@@ -197,24 +261,33 @@
     return { enc: encKey, mac: macKey, verifier: verifier };
   }
 
-  // Build a fresh KDF descriptor for a new password. Returns the descriptor to
-  // store (walletCrypto) and the live keyset {enc, mac} to use this session.
+  // The PBKDF2 keys for a round count.
+  function deriveKeys(password, saltHex, iterations) {
+    return deriveKeysAt(password, saltHex, { kdf: PBKDF2, iter: iterations });
+  }
+
+  // Build a fresh KDF descriptor for a new password, at the default cost or,
+  // when a round count is given, PBKDF2 at that count. Returns the descriptor
+  // to store (walletCrypto) and the live keyset {enc, mac} to use this session.
+  // Throws when the default is Argon2id and the shell has not derived the key
+  // (prepare with wantFresh).
   function makeCrypto(password, iterations) {
-    var iter = iterations || PBKDF2_ITERATIONS;
+    var cost = iterations ? { kdf: PBKDF2, iter: iterations } : defaultCost();
     var saltHex = null;
     for (var i = 0; i < prepared.length && !saltHex; i++) {
       var p = prepared[i];
-      if (p.fresh && p.password === password && p.iter === iter) {
+      if (p.fresh && p.password === password && sameCost(p.cost, cost)) {
         p.fresh = false;
         saltHex = p.salt;
       }
     }
     if (!saltHex) saltHex = randomHex(SALT_BYTES);
-    var d = deriveKeys(password, saltHex, iter);
-    return {
-      descriptor: { v: 2, kdf: 'pbkdf2-sha256', iter: iter, salt: saltHex, verifier: d.verifier },
-      keyset: { enc: d.enc, mac: d.mac }
-    };
+    var d = deriveKeysAt(password, saltHex, cost);
+    if (!d) throw new Error('the key could not be derived');
+    var descriptor = (cost.kdf === ARGON2ID)
+      ? { v: 2, kdf: ARGON2ID, m: cost.m, t: cost.t, p: cost.p, salt: saltHex, verifier: d.verifier }
+      : { v: 2, kdf: PBKDF2, iter: cost.iter, salt: saltHex, verifier: d.verifier };
+    return { descriptor: descriptor, keyset: { enc: d.enc, mac: d.mac } };
   }
 
   // Constant-time-ish comparison of two equal-length hex strings.
@@ -227,17 +300,27 @@
 
   // Check a password against a stored walletCrypto descriptor. On success returns
   // the live keyset {enc, mac}; on failure returns null. No throw, no oracle.
+  // An Argon2id key the shell has not derived also gives null: see derivable.
   function verifyPassword(password, descriptor) {
     if (!validParams(descriptor)) return null;
-    var d = deriveKeys(password, descriptor.salt, descriptor.iter);
-    return hexEqual(d.verifier, descriptor.verifier) ? { enc: d.enc, mac: d.mac } : null;
+    var d = deriveKeysAt(password, descriptor.salt, costOf(descriptor));
+    return (d && hexEqual(d.verifier, descriptor.verifier)) ? { enc: d.enc, mac: d.mac } : null;
+  }
+
+  // Whether verifyPassword can judge this password against this descriptor:
+  // always for PBKDF2, and for Argon2id only once the shell has derived the
+  // key (prepare). False tells "cannot check here" apart from "wrong password".
+  function derivable(password, descriptor) {
+    if (!validParams(descriptor)) return false;
+    var cost = costOf(descriptor);
+    return cost.kdf !== ARGON2ID || !!findPrepared(password, descriptor.salt.toLowerCase(), cost);
   }
 
   // Whether a stored descriptor should be re-keyed at the current default: it is
-  // valid and its round count is below it. Never true where the derivation is
+  // valid and weaker than a new key would be. Never true where the derivation is
   // pure JS, so a slow build never raises its own unlock time.
   function needsUpgrade(descriptor) {
-    return !!(nodeCrypto || hostInvoke) && validParams(descriptor) && descriptor.iter < PBKDF2_ITERATIONS;
+    return !!(nodeCrypto || hostInvoke) && validParams(descriptor) && weaker(costOf(descriptor));
   }
 
   // HMAC-SHA256 over the IV and ciphertext, hex. This authenticates exactly the
@@ -319,6 +402,7 @@
     deriveKeys: deriveKeys,
     makeCrypto: makeCrypto,
     verifyPassword: verifyPassword,
+    derivable: derivable,
     needsUpgrade: needsUpgrade,
     encrypt: encrypt,
     decrypt: decrypt,

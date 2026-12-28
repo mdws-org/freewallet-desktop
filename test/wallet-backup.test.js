@@ -155,7 +155,8 @@ test('a wrong format or version is rejected before any key derivation', () => {
     const file = JSON.parse(backupText);
     for (const [patch, code] of [
         [{ format: 'something-else' }, 'format'],
-        [{ v: 2 }, 'version'],
+        [{ v: 3 }, 'version'],
+        [{ v: 2 }, 'format'],
         [{ v: '1' }, 'version'],
         [{ extra: true }, 'format'],
     ]) {

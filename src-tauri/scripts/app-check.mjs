@@ -9,7 +9,7 @@
  *       creates a wallet from a fresh throwaway seed, derives m/0'/0/0..2,
  *       exports a backup of it, and writes all of that to out.json.
  *
- *   node app-check.mjs tauri <FreeWallet.app (Tauri, built with --features test-hooks)> <out.json>
+ *   node app-check.mjs tauri <Frogwallet.app (Tauri, built with --features test-hooks)> <out.json>
  *       Starts the Tauri build with FW_TEST_SCRIPT, which derives the same
  *       addresses with the page's libraries, checks that the fs plugin refuses
  *       paths the user did not pick, saves the NW.js backup with
@@ -18,13 +18,13 @@
  *       does), imports it with the app's own import code, reloads, unlocks with
  *       the wallet password, and compares. Exits 1 on any mismatch.
  *
- *   node app-check.mjs art <FreeWallet.app (Tauri, built with --features test-hooks)>
+ *   node app-check.mjs art <Frogwallet.app (Tauri, built with --features test-hooks)>
  *       Shows a remote image, a missing remote image and a plain-http image
  *       through the page's artwork code and checks, from webview snapshots,
  *       that the sandboxed viewer frame drew the first, left the second blank
  *       and that the third was never framed. Needs network access.
  *
- *   node app-check.mjs servers <FreeWallet.app (Tauri, built with --features test-hooks)>
+ *   node app-check.mjs servers <Frogwallet.app (Tauri, built with --features test-hooks)>
  *       Stores custom plain-http server settings, reloads, and checks that the
  *       app uses its built-in https servers anyway, that the Settings page shows
  *       the built-in notice in place of the server fields, that saving server
@@ -44,10 +44,11 @@ import { join } from 'node:path';
 const WALLET_PASS = 'throwaway wallet 1';
 const BACKUP_PASS = 'throwaway backup 2';
 const SIGN_MESSAGE = 'FreeWallet app check';
+const REFERENCE_VERSION = '2.2.1';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // The test window is never in front, and App Nap would throttle its page timers.
-const TAURI_ARGS = ['-NSAppSleepDisabled', 'YES'];
+const TAURI_ARGS = process.platform === 'darwin' ? ['-NSAppSleepDisabled', 'YES'] : [];
 // On a locked build host the window is never visible, and WebKit can suspend a
 // hidden page that sits idle for a few seconds (the test build's WebKit
 // switches in test_hooks.rs do not always prevent it). A page with a running
@@ -63,6 +64,8 @@ function messageSignatureVerifies(message, signatureBase64, publicKeyHex) {
   const sig = Buffer.from(signatureBase64 || '', 'base64');
   const point = Buffer.from(publicKeyHex || '', 'hex');
   if (sig.length !== 65 || point.length !== 33) return false;
+  // The header names a compressed key: 31 to 34.
+  if (sig[0] < 31 || sig[0] > 34) return false;
   const magic = Buffer.from('Bitcoin Signed Message:\n');
   const text = Buffer.from(message);
   if (text.length >= 253) throw new Error('message too long for this check');
@@ -72,6 +75,11 @@ function messageSignatureVerifies(message, signatureBase64, publicKeyHex) {
   const key = createPublicKey({ key: spki, format: 'der', type: 'spki' });
   // verify hashes its input once more: the signed digest is the double hash.
   return verifySignature('sha256', once, { key, dsaEncoding: 'ieee-p1363' }, sig.subarray(1));
+}
+
+// The program to start: inside a macOS .app bundle, or the binary itself (a Linux test build).
+function appBinary(app) {
+  return existsSync(join(app, 'Contents/Info.plist')) ? macosBinary(app) : app;
 }
 
 function macosBinary(app) {
@@ -97,9 +105,142 @@ const NW_EXPR = `(function(){
   var taproot = null;
   try { addNewWalletAddress('mainnet', 'taproot'); taproot = FW.WALLET_ADDRESSES[FW.WALLET_ADDRESSES.length - 1].address; } catch (e) {}
   var addressList = FW.WALLET_ADDRESSES.map(function(a){ return a.address; }).join(',');
-  return JSON.stringify({ words: words, version: backupAppVersion(), isNwjs: is_nwjs(), addrs: addrs,
-    walletAddress: ls.getItem('walletAddress'), backup: backup, sig: sig, wif0: wif0, taproot: taproot, addressList: addressList });
+  return { words: words, version: backupAppVersion(), isNwjs: is_nwjs(), addrs: addrs,
+    walletAddress: ls.getItem('walletAddress'), backup: backup, sig: sig, wif0: wif0, taproot: taproot, addressList: addressList };
 })()`;
+
+// Sign one fixed transaction through the page's own signing function, with the
+// two lookups it makes answered from the case.
+// Runs in both builds.
+const SIGN_CASE = `function (c, done) {
+  var realUtxos = getUTXOs, realTx = getTx, over = false;
+  getUTXOs = function (n, a, cb) { setTimeout(function () { cb(c.utxos); }, 0); };
+  getTx = function (n, id, cb) { setTimeout(function () { cb(c.parents[id] ? { hex: c.parents[id] } : null); }, 0); };
+  var end = function (signed) {
+    if (over) return;
+    over = true;
+    getUTXOs = realUtxos; getTx = realTx;
+    done(signed);
+  };
+  setTimeout(function () { end('timeout'); }, 15000);
+  try { window[c.fn]('mainnet', c.source, c.destination, c.unsigned, end); } catch (e) { end('threw ' + e); }
+}`;
+
+// Runs in the NW.js page after NW_EXPR: fixed transactions that spend made-up
+// outputs of the new wallet's own addresses, one for each way the page signs,
+// each signed by this build; and the reveal of a Taproot envelope for a Segwit
+// and a Taproot source. The Tauri build signs the same ones through its shell.
+const NW_SIGN = `function (r, done) {
+  var signCase = ${SIGN_CASE};
+  var J = bitcoinjs6, B = J.Buffer, net = J.networks.bitcoin;
+  var script = function (a) {
+    try { var w = J.address.fromBech32(a); return B.concat([B.from([w.version ? 0x50 + w.version : 0, w.data.length]), B.from(w.data)]); }
+    catch (e) { return B.from(J.address.toOutputScript(a, net)); }
+  };
+  var segwits = FW.WALLET_ADDRESSES.filter(function (a) { return a.address.indexOf('bc1q') === 0; });
+  var legacy = r.addrs[0], legacy2 = r.addrs[1], segwit = segwits[0].address, segwit2 = segwits[1].address, taproot = r.taproot;
+  // What this build's private key dialog shows for a Segwit and a Taproot address.
+  r.keyViews = [segwit, taproot].filter(Boolean).map(function (a) { return { address: a, shown: getPrivateKey('mainnet', a, true) }; });
+  var n = 0;
+  var parent = function (address) {
+    var tx = new J.Transaction();
+    tx.version = 2;
+    tx.addInput(B.alloc(32, ++n), 0, 0xffffffff);
+    tx.addOutput(script(address), 50000 + n);
+    tx.addOutput(script(address), 60000 + n);
+    return tx;
+  };
+  // 42 bytes that are no Counterparty message: the release signs them, Frogwallet refuses.
+  var filler = B.from('6a2a' + new Array(43).join('5a'), 'hex');
+  var arc4 = function (key, bytes) {
+    var s = [], i, j = 0, k, swap, out = B.alloc(bytes.length);
+    for (i = 0; i < 256; i++) s[i] = i;
+    for (i = 0; i < 256; i++) { j = (j + s[i] + key[i % key.length]) & 255; swap = s[i]; s[i] = s[j]; s[j] = swap; }
+    i = j = 0;
+    for (k = 0; k < bytes.length; k++) {
+      i = (i + 1) & 255; j = (j + s[i]) & 255; swap = s[i]; s[i] = s[j]; s[j] = swap;
+      out[k] = bytes[k] ^ s[(s[i] + s[j]) & 255];
+    }
+    return out;
+  };
+  // The data output of a Counterparty message, hidden the way Counterparty hides it: with the first input's transaction id.
+  var hidden = function (txid, message) {
+    var d = arc4(B.from(txid, 'hex'), B.concat([B.from('CNTRPRTY'), message]));
+    return B.concat([B.from([0x6a, d.length]), d]);
+  };
+  var cases = [];
+  // Version 2 with a replaceable first input. The release rebuilt such a transaction before
+  // signing it (version 1 on its bitcore path, final sequence numbers on its builder path);
+  // Frogwallet signs what it is given. A shape gives a case the release's own form.
+  var add = function (name, source, destination, message, shape) {
+    var a = parent(source), b = parent(source), tx = new J.Transaction(), parents = {};
+    tx.version = (shape && shape.version) || 2;
+    tx.addInput(B.from(a.getHash()), 0, shape && shape.final ? 0xffffffff : 0xfffffffd);
+    tx.addInput(B.from(b.getHash()), 1, 0xffffffff);
+    tx.addOutput(script(destination), 10000);
+    if (message) tx.addOutput(message === filler ? filler : hidden(a.getId(), message), 0);
+    tx.addOutput(script(source), 20000);
+    parents[a.getId()] = a.toHex();
+    parents[b.getId()] = b.toHex();
+    cases.push({ name: name, fn: 'signTransaction', source: source, destination: destination, unsigned: tx.toHex(), parents: parents,
+      fee: a.outs[0].value + b.outs[1].value - 30000,
+      utxos: [{ txid: a.getId(), vout: 0, value: a.outs[0].value }, { txid: b.getId(), vout: 1, value: b.outs[1].value }] });
+  };
+  add('legacy', legacy, legacy2);
+  add('legacy to segwit', legacy2, segwit);
+  add('segwit', segwit, legacy);
+  add('segwit 2', segwit2, segwit);
+  if (taproot) add('taproot', taproot, segwit);
+  // A BTCpay (message type 11) for a made-up order match, and a data output that is no message.
+  add('btcpay', segwit, legacy2, B.concat([B.from([11]), B.alloc(32, 0xaa), B.alloc(32, 0xbb)]));
+  add('unknown data', segwit, legacy, filler);
+  // In the form the release signs without rebuilding: the two builds must agree to the byte.
+  add('legacy v1', legacy, legacy2, null, { version: 1 });
+  add('segwit final', segwit, legacy, null, { final: true });
+  // The second part of a two-part P2SH send: each input's script holds the script it redeems
+  (function () {
+    var a = parent(legacy), b = parent(legacy), tx = new J.Transaction();
+    tx.version = 2;
+    [a, b].forEach(function (p, i) {
+      var redeem = B.from(J.script.compile([B.alloc(60, i + 1), J.opcodes.OP_DROP, J.opcodes.OP_1]));
+      tx.addInput(B.from(p.getHash()), 0, 0xffffffff, B.from(J.script.compile([redeem])));
+    });
+    tx.addOutput(filler, 0);
+    cases.push({ name: 'p2sh', fn: 'signP2SHTransaction', source: legacy, destination: legacy, unsigned: tx.toHex(), parents: {}, utxos: [] });
+  })();
+  var envelopes = [];
+  var envelope = function (name, source, xonly, wif) {
+    // A broadcast (message type 30) with made-up contents.
+    var payload = B.from('1e' + new Array(128).join('01'), 'hex');
+    var leaf = B.from(J.script.compile([J.opcodes.OP_FALSE, J.opcodes.OP_IF, payload.slice(0, 80), payload.slice(80), J.opcodes.OP_ENDIF, xonly, J.opcodes.OP_CHECKSIG]));
+    var p = J.payments.p2tr({ internalPubkey: xonly, scriptTree: { output: leaf }, redeem: { output: leaf, redeemVersion: 0xc0 }, network: net });
+    var commit = new J.Transaction(), reveal = new J.Transaction();
+    var from = parent(source), parents = {};
+    parents[from.getId()] = from.toHex();
+    commit.version = 2;
+    commit.addInput(B.from(from.getHash()), 0, 0xffffffff);
+    commit.addOutput(B.from(p.output), 330);
+    commit.addOutput(script(source), 40000);
+    reveal.version = 2;
+    reveal.addInput(B.from(commit.getHash()), 0, 0xffffffff);
+    reveal.addOutput(B.from('6a08434e545250525459', 'hex'), 0);
+    var env = { revealHex: reveal.toHex(), commitHex: commit.toHex(), envelopeScript: leaf.toString('hex'), controlBlock: B.from(p.witness[1]).toString('hex'),
+      revealPubkey: B.from(xonly).toString('hex'), lockScript: B.from(p.output).toString('hex'), value: 330 };
+    // The same two transactions as the API's compose answer gives them, with the commit's parent.
+    var composed = { rawtransaction: env.commitHex, reveal_rawtransaction: env.revealHex, envelope_script: env.envelopeScript, reveal_control_block: env.controlBlock,
+      reveal_pubkey: env.revealPubkey, reveal_lock_scripts: [env.lockScript], reveal_inputs_values: [env.value] };
+    envelopes.push({ name: name, source: source, env: env, r: composed, parents: parents, fee: from.outs[0].value - 40000, signed: FWTaproot.signEnvelopeReveal(env, wif, 'mainnet') });
+  };
+  var wifOf = function (address) { return new CWPrivateKey(getPrivateKey('mainnet', address)).getWIF(); };
+  envelope('segwit', segwit, B.from(require('bitcore-lib').PrivateKey.fromWIF(wifOf(segwit)).toPublicKey().toBuffer()).slice(1), wifOf(segwit));
+  if (taproot) envelope('taproot', taproot, script(taproot).slice(2), wifOf(taproot));
+  var i = 0;
+  var next = function () {
+    if (i === cases.length) { r.signCases = cases; r.signEnvelopes = envelopes; done(r); return; }
+    signCase(cases[i], function (signed) { cases[i].signed = signed; i++; next(); });
+  };
+  next();
+}`;
 
 async function nwjs(app, profile, out) {
   // The NW.js build has no test hook and its Chromium does not open a debugging
@@ -111,9 +252,13 @@ async function nwjs(app, profile, out) {
   const page = join(copy, 'Contents/Resources/app.nw');
   writeFileSync(join(page, 'fw-check.js'), `setTimeout(function () {
   var fs = require('fs'), out = process.env.FW_NW_OUT;
-  try { fs.writeFileSync(out, ${NW_EXPR}, { mode: 0o600 }); }
-  catch (e) { fs.writeFileSync(out, JSON.stringify({ error: String(e) })); }
-  nw.App.quit();
+  var fail = function (e) { fs.writeFileSync(out, JSON.stringify({ error: String(e && e.stack || e) })); nw.App.quit(); };
+  try {
+    (${NW_SIGN})(${NW_EXPR}, function (r) {
+      try { fs.writeFileSync(out, JSON.stringify(r), { mode: 0o600 }); } catch (e) { fail(e); return; }
+      nw.App.quit();
+    });
+  } catch (e) { fail(e); }
 }, 5000);\n`);
   const index = join(page, 'index.html');
   writeFileSync(index, readFileSync(index, 'utf8').replace('</body>', '<script src="fw-check.js"></script>\n</body>'));
@@ -129,7 +274,10 @@ async function nwjs(app, profile, out) {
   }
   const r = JSON.parse(readFileSync(out, 'utf8'));
   if (r.error) throw new Error(r.error);
-  console.log(`nwjs version=${r.version} isNwjs=${r.isNwjs} addrs=${r.addrs.join(',')} selected=${r.walletAddress} backupBytes=${r.backup.length}`);
+  const unsigned = r.signCases.filter((c) => typeof c.signed !== 'string' || !/^[0-9a-f]+$/.test(c.signed)).map((c) => c.name + ': ' + c.signed);
+  if (unsigned.length) throw new Error('the NW.js build did not sign: ' + unsigned.join('; '));
+  console.log(`nwjs version=${r.version} isNwjs=${r.isNwjs} addrs=${r.addrs.join(',')} selected=${r.walletAddress} backupBytes=${r.backup.length}`
+    + ` signed=${r.signCases.map((c) => c.name).join(',')} envelopes=${r.signEnvelopes.map((e) => e.name).join(',')}`);
 }
 
 // Runs in the Tauri page after each load (FW_TEST_SCRIPT). Phase 1 checks and
@@ -145,6 +293,142 @@ function tauriScript(params) {
   ${HEARTBEAT}
   // What the page itself holds of the wallet's secrets.
   var held = function () { return 'seed=' + (ss.getItem('wallet') !== null) + ' key=' + (FW.WALLET_ENCKEY !== null) + ' keys=' + Object.keys(FW.WALLET_KEYS).length; };
+  var signCase = ${SIGN_CASE};
+  // A signed transaction with its 64-byte Taproot signatures zeroed: each of those uses fresh randomness.
+  var blank = function (hex) {
+    var tx = bitcoinjs6.Transaction.fromHex(hex);
+    tx.ins.forEach(function (input) { if (input.witness.length && input.witness[0].length === 64) input.witness[0] = bitcoinjs6.Buffer.alloc(64); });
+    return tx.toHex();
+  };
+  // Whether every input of a signed Taproot spend carries a signature that verifies under the key in the output it spends.
+  var taprootVerifies = function (c, signed) {
+    var J = bitcoinjs6, B = J.Buffer, tx = J.Transaction.fromHex(signed), pre = FWTaproot.prevoutsFromParents(c.unsigned, c.parents),
+      scripts = pre.map(function (p) { return B.from(p.script); }), values = pre.map(function (p) { return p.value; });
+    return tx.ins.every(function (input, i) {
+      return input.witness.length === 1 && J.ecc.verifySchnorr(B.from(tx.hashForWitnessV1(i, scripts, values, 0)), scripts[i].slice(2), B.from(input.witness[0]));
+    });
+  };
+  // A transaction with its signatures taken out.
+  var bare = function (hex) {
+    var tx = bitcoinjs6.Transaction.fromHex(hex);
+    tx.ins.forEach(function (input) { input.script = bitcoinjs6.Buffer.alloc(0); input.witness = []; });
+    return tx.toHex();
+  };
+  // Whether every input of a signed legacy or Segwit spend carries a SIGHASH_ALL signature that
+  // verifies under a public key that hashes to the output it spends.
+  var ecdsaVerifies = function (c, signed) {
+    var J = bitcoinjs6, B = J.Buffer, tx = J.Transaction.fromHex(signed), pre = FWTaproot.prevoutsFromParents(c.unsigned, c.parents);
+    return tx.ins.every(function (input, i) {
+      var script = B.from(pre[i].script), segwit = script.length === 22, parts = segwit ? input.witness : J.script.decompile(input.script);
+      if (!parts || parts.length !== 2) return false;
+      var sig = J.script.signature.decode(B.from(parts[0])), pub = B.from(parts[1]), hash = B.from(J.crypto.hash160(pub));
+      var pays = B.concat([B.from('76a914', 'hex'), hash, B.from('88ac', 'hex')]);
+      if (!(segwit ? script.slice(2).equals(hash) : script.equals(pays))) return false;
+      var digest = segwit ? tx.hashForWitnessV0(i, pays, pre[i].value, 1) : tx.hashForSignature(i, script, 1);
+      return sig.hashType === 1 && J.ecc.verify(B.from(digest), pub, B.from(sig.signature));
+    });
+  };
+  // What the shell signed first for each case: ECDSA signatures are deterministic, so a second signature is the same bytes.
+  var first = {};
+  var revealVerifies = function (e, hex) {
+    var J = bitcoinjs6, B = J.Buffer, tx = J.Transaction.fromHex(hex),
+      h = tx.hashForWitnessV1(0, [B.from(e.env.lockScript, 'hex')], [e.env.value], 0, FWTaproot.tapleafHash(B.from(e.env.envelopeScript, 'hex'), 0xc0));
+    return tx.ins[0].witness.length === 3 && J.ecc.verifySchnorr(B.from(h), B.from(e.env.revealPubkey, 'hex'), B.from(tx.ins[0].witness[0]));
+  };
+  // View the private key of a Segwit and of a Taproot address of the new
+  // wallet through the app's dialog, typing the password into its prompt, and
+  // report each against the text the NW.js build's dialog showed.
+  var keyViews = function (password, next) {
+    // A hidden page's CSS transitions never end; dialogs open and close without them.
+    var still = document.createElement('style');
+    still.textContent = '.fade{transition:none!important}.modal.fade .modal-dialog{transition:none!important}';
+    document.head.appendChild(still);
+    var box = '.dialog-view-privkey .btc-wallet-blackbox', k = 0;
+    var wait = function (cond, then) {
+      var t0 = Date.now(), i = setInterval(function () {
+        var ok = cond();
+        if (!ok && Date.now() - t0 < 20000) return;
+        clearInterval(i);
+        then(ok);
+      }, 50);
+    };
+    var view = function () {
+      if (k === P.keyViews.length) { next(); return; }
+      var v = P.keyViews[k++];
+      dialogViewPrivateKey(v.address);
+      wait(function () { return $('.btc-wallet-password .btn-success').length === 1; }, function (asked) {
+        $('.btc-wallet-password [name="wallet_password"]').last().val(password);
+        $('.btc-wallet-password .btn-success').last().click();
+        wait(function () { return $(box).length > 0; }, function (shown) {
+          var text = shown ? $(box).last().text() : '';
+          rep('private key view ' + k + ' asked=' + asked + ' same=' + (text === v.shown) + ' prefix=' + (text.indexOf('p2wpkh:') === 0));
+          $.each(BootstrapDialog.dialogs, function (id, d) { try { d.close(); } catch (e) {} });
+          wait(function () { return $(box).length === 0 && $('.btc-wallet-password').length === 0; }, view);
+        });
+      });
+    };
+    view();
+  };
+  // Sign every fixed transaction and envelope the NW.js build signed, through
+  // the shell, and report each against that build's result.
+  var signChecks = function (next) {
+    // What the page asks of the shell meanwhile: whole transactions to sign, and no private key.
+    var asked = { revealKey: 0, signTransaction: 0 }, real = {};
+    Object.keys(asked).forEach(function (name) {
+      real[name] = WalletHost[name];
+      WalletHost[name] = function () { asked[name]++; return real[name].apply(WalletHost, arguments); };
+    });
+    var i = 0, j = 0;
+    var envelopes = function () {
+      if (j === P.signEnvelopes.length) { finish(); return; }
+      var e = P.signEnvelopes[j++];
+      // The commit and its reveal go to the shell as one request, with the commit's parent.
+      var realTx = getTx;
+      getTx = function (n, id, cb) { setTimeout(function () { cb(e.parents[id] ? { hex: e.parents[id] } : null); }, 0); };
+      signTaprootEnvelope('mainnet', e.source, e.r, function (commit, reveal) {
+        getTx = realTx;
+        if (!commit || !reveal) rep('sign envelope ' + e.name + ' not signed: ' + signErrorText());
+        else {
+          var made = bitcoinjs6.Transaction.fromHex(commit);
+          rep('sign envelope ' + e.name + ' same=' + (blank(reveal.hex) === blank(e.signed.hex) && reveal.commitTxid === e.signed.commitTxid)
+            + ' verifies=' + revealVerifies(e, reveal.hex) + ' fresh=' + (reveal.hex !== e.signed.hex)
+            + ' commit=' + (made.getId() === e.signed.commitTxid && made.ins.every(function (input) { return input.witness.length > 0; })));
+        }
+        envelopes();
+      });
+    };
+    var cases = function () {
+      if (i === P.signCases.length) { envelopes(); return; }
+      var c = P.signCases[i++];
+      signCase(c, function (signed) {
+        if (typeof signed !== 'string') rep('sign tx ' + c.name + ' not signed: ' + signErrorText());
+        else if (c.name === 'taproot') rep('sign tx taproot same=' + (blank(signed) === blank(c.signed)) + ' verifies=' + taprootVerifies(c, signed) + ' fresh=' + (signed !== c.signed));
+        else {
+          first[c.name] = signed;
+          // Signed as composed, with signatures that verify; and where the release signed that same transaction, the same bytes.
+          rep('sign tx ' + c.name + ' composed=' + (bare(signed) === bare(c.unsigned)) + ' verifies=' + ecdsaVerifies(c, signed)
+            + ' release=' + (signed === c.signed ? 'same' : (bare(c.signed) === bare(c.unsigned) ? 'differs' : 'rebuilt')));
+        }
+        cases();
+      });
+    };
+    var finish = function () {
+      Object.keys(asked).forEach(function (name) { WalletHost[name] = real[name]; });
+      rep('sign keys shown=' + asked.revealKey + ' shell asked=' + asked.signTransaction + ' page ' + held());
+      // Locked, nothing is signed and the send is told why; unlocked again, it signs.
+      lockWallet();
+      signCase(P.signCases[0], function (signed) {
+        rep('locked sign=' + signed + ' text=' + signErrorText());
+        hostOpenWallet(P.walletPass).then(function (reason) {
+          signCase(P.signCases[0], function (signed) {
+            rep('reopened sign same=' + (!reason && typeof signed === 'string' && signed === first[P.signCases[0].name]) + ' text=' + signErrorText());
+            next();
+          });
+        });
+      });
+    };
+    cases();
+  };
   setTimeout(function () {
     try {
       if (!sessionStorage.getItem('fwTestPhase')) {
@@ -196,7 +480,7 @@ function tauriScript(params) {
         Promise.resolve(migrateWalletToV2(P.walletPass, null, rebuildVaultFromV1Host)).then(function (migrated) {
           var net = require('bitcore-lib').Networks.livenet, k = walletAddressPublicKey(0, net);
           rep('legacy migrated=' + migrated + ' unlocked=' + isWalletUnlocked() + ' addr0 same=' + (!!k && require('bitcore-lib').Address(k, net).toString() === P.addrs[0])
-            + ' iter=' + readVault().crypto.iter + ' page ' + held());
+            + ' iter=' + (function (c) { return c.kdf === 'argon2id' ? 'argon2id/' + c.m + '/' + c.t + '/' + c.p : c.iter; })(readVault().crypto) + ' page ' + held());
           lockWallet();
           hostOpenWallet(P.walletPass).then(function (reason) {
             rep('legacy reopen open=' + (!reason && isWalletUnlocked()) + ' legacy copy gone=' + (ls.getItem('wallet') === null && ls.getItem('walletPassword') === null));
@@ -228,16 +512,19 @@ function tauriScript(params) {
             kinds.push(FW.WALLET_ADDRESSES.filter(function (a) { return /^[mn]/.test(a.address); }).length);
             rep('created kinds legacy,segwit,taproot,testnet segwit,testnet legacy=' + kinds.join(','));
             rep('created addresses=' + FW.WALLET_ADDRESSES.length + ' same=' + (list === P.addressList) + ' taproot same=' + (taproot === P.taproot)
-              + ' unlocked=' + isWalletUnlocked() + ' iter=' + readVault().crypto.iter + ' page ' + held());
+              + ' unlocked=' + isWalletUnlocked() + ' iter=' + (function (c) { return c.kdf === 'argon2id' ? 'argon2id/' + c.m + '/' + c.t + '/' + c.p : c.iter; })(readVault().crypto) + ' page ' + held());
             // The current password as the backup dialog checks it before replacing a wallet.
             // The second check waits for the first to be over: a check made
             // while one is under way is dropped, as a second button press is.
-            checkWalletPassword(P.walletPass, function () {
-              setTimeout(function () {
-                checkWalletPassword('not ' + P.walletPass, function () { rep('check password right=true wrong=true'); again(); },
-                  function () { rep('check password right=true wrong=false'); again(); });
-              }, 300);
-            }, function () { rep('check password right=false'); again(); });
+            var checkPassword = function () {
+              checkWalletPassword(P.walletPass, function () {
+                setTimeout(function () {
+                  checkWalletPassword('not ' + P.walletPass, function () { rep('check password right=true wrong=true'); again(); },
+                    function () { rep('check password right=true wrong=false'); again(); });
+                }, 300);
+              }, function () { rep('check password right=false'); again(); });
+            };
+            try { keyViews(P.walletPass, function () { signChecks(checkPassword); }); } catch (e) { rep('error sign checks ' + e); checkPassword(); }
           });
         });
       } else {
@@ -324,16 +611,31 @@ function tauriScript(params) {
             next(ok);
           }, 50);
         };
-        // Open one of the app's dialogs that shows a secret and compare what it shows.
-        var shown = function (open, selector, expected, next) {
-          open();
-          until(function () { return $(selector).length > 0; }, function () {
-            var same = $(selector).last().text() === expected;
-            closeDialogs();
-            setTimeout(function () { next(same); }, 300);
+        // Open one of the app's views of a secret, type a password into the
+        // prompt it opens first, and say whether the secret was shown and
+        // whether it is the expected one.
+        var viewByDialog = function (open, password, selector, expected, next) {
+          // A view closed just before is gone from the page before the next is read.
+          until(function () { return $(selector).length === 0; }, function (gone) {
+            if (!gone) rep('error an earlier view is still open: ' + selector);
+            viewNow(open, password, selector, expected, next);
           });
         };
-        rep('shell host=' + WalletHost.active + ' stored=' + readVault().crypto.iter);
+        var viewNow = function (open, password, selector, expected, next) {
+          pressDialog(open,
+            function () { $('.btc-wallet-password [name="wallet_password"]').last().val(password); },
+            function () { return $(selector).length > 0; },
+            function (shown) {
+              var same = shown && $(selector).last().text() === expected;
+              closeDialogs();
+              setTimeout(function () { next(shown, same); }, 300);
+            });
+        };
+        // What the shell answers when asked to show a secret: 'shown', or its refusal.
+        var answer = function (asked, isRight) {
+          return asked.then(function (secret) { return isRight ? isRight(secret) : 'shown'; }, function (e) { return e; });
+        };
+        rep('shell host=' + WalletHost.active + ' stored=' + (function (c) { return c.kdf === 'argon2id' ? 'argon2id/' + c.m + '/' + c.t + '/' + c.p : c.iter; })(readVault().crypto));
         unlockByDialog('not ' + P.walletPass, function (open, n) {
           rep('wrong password open=' + open + ' pure=' + n);
           unlockByDialog(P.walletPass, function (open, n, ms) {
@@ -342,24 +644,35 @@ function tauriScript(params) {
             rep('unlock pure=' + n);
             rep('unlock ms=' + ms);
             rep('imported addr0=' + getWalletAddress(0) + ' selected=' + ls.getItem('walletAddress'));
-            // Sign a message and read the key the way the signing code does;
-            // the key is gone from the page once that code has returned. The
-            // signature goes out with the first address's public key, for
-            // tauri() to verify.
-            withAddressKey('mainnet', addr0, function () {
-              try {
-                rep('signature ' + signMessage('mainnet', addr0, P.message).toString());
-                rep('pubkey0 ' + walletAddressPublicKey(0, window.bc.Networks.livenet).toString());
-                rep('sign key same=' + (getPrivateKey('mainnet', addr0) === P.wif0));
-              } catch (e) { rep('error sign ' + e); }
+            // Sign a message: the shell signs it, and the signature goes out
+            // with the first address's public key, for tauri() to verify.
+            signMessageThen('mainnet', addr0, P.message, function (sig, why) {
+              rep('signature ' + sig + (why ? ' ' + why : ''));
+              rep('message signed page ' + held());
             });
+            try { rep('pubkey0 ' + walletAddressPublicKey(0, window.bc.Networks.livenet).toString()); } catch (e) { rep('error pubkey ' + e); }
+            // The shell shows a key or the seed for the wallet password only.
+            answer(WalletHost.revealKey('not ' + P.walletPass, false, 0, addr0)).then(function (wrong) {
+              answer(WalletHost.revealKey(P.walletPass, false, 0, addr0), function (wif) { return wif === P.wif0; }).then(function (right) {
+                rep('reveal key wrong=' + wrong + ' right same=' + right);
+              });
+            });
+            answer(WalletHost.revealSeed('not ' + P.walletPass)).then(function (wrong) { rep('reveal seed wrong=' + wrong); });
             drained(function () {
-              rep('after sign key=' + WalletHost.key(addr0) + ' page ' + held());
-              shown(function () { dialogViewPrivateKey(addr0); }, '.dialog-view-privkey .btc-wallet-blackbox', P.wif0, function (same) {
-                rep('private key dialog same=' + same + ' after key=' + WalletHost.key(addr0));
-                shown(function () { dialogPassphrase(); }, '.dialog-view-passphrase .btc-wallet-passphrase', P.words, function (same) {
-                  rep('passphrase dialog same=' + same + ' after seed=' + WalletHost.seed());
-                  afterViews();
+              rep('after sign page ' + held());
+              // Each view asks for the password: a wrong one shows nothing, the right one the same as the NW.js build.
+              var keyBox = '.dialog-view-privkey .btc-wallet-blackbox', wordsBox = '.dialog-view-passphrase .btc-wallet-passphrase';
+              viewByDialog(function () { dialogViewPrivateKey(addr0); }, 'not ' + P.walletPass, keyBox, P.wif0, function (shown) {
+                rep('private key dialog wrong password shown=' + shown);
+                viewByDialog(function () { dialogViewPrivateKey(addr0); }, P.walletPass, keyBox, P.wif0, function (shown, same) {
+                  rep('private key dialog same=' + same);
+                  viewByDialog(function () { dialogPassphrase(); }, 'not ' + P.walletPass, wordsBox, P.words, function (shown) {
+                    rep('passphrase dialog wrong password shown=' + shown);
+                    viewByDialog(function () { dialogPassphrase(); }, P.walletPass, wordsBox, P.words, function (shown, same) {
+                      rep('passphrase dialog same=' + same + ' page ' + held());
+                      afterViews();
+                    });
+                  });
                 });
               });
             });
@@ -367,24 +680,29 @@ function tauriScript(params) {
         });
         var afterViews = function () {
           // Store the wallet the way a pure-JS build of the page writes it, at
-          // 310,000 rounds, lock, and unlock: the shell must open the page's
-          // record and bring it to the default.
-          withWalletSeed(function () {
+          // 310,000 PBKDF2 rounds, lock, and unlock: the shell must open the
+          // page's record and re-key it under Argon2id.
+          WalletHost.revealSeed(P.walletPass).then(function (seed) {
             var old = WalletCrypto.makeCrypto(P.walletPass, 310000);
             ls.setItem('walletVault', JSON.stringify({ v: 2, crypto: old.descriptor,
-              wallet: WalletCrypto.encrypt(WalletHost.seed(), old.keyset), keys: WalletCrypto.encrypt('{}', old.keyset) }));
-          });
+              wallet: WalletCrypto.encrypt(seed, old.keyset), keys: WalletCrypto.encrypt('{}', old.keyset) }));
+          }, function (e) { rep('error no seed for the downgrade: ' + e); });
           drained(function () {
             lockWallet();
-            rep('downgraded iter=' + readVault().crypto.iter + ' locked=' + !isWalletUnlocked());
+            rep('downgraded iter=' + (function (c) { return c.kdf === 'argon2id' ? 'argon2id/' + c.m + '/' + c.t + '/' + c.p : c.iter; })(readVault().crypto) + ' locked=' + !isWalletUnlocked());
             unlockByDialog(P.walletPass, function (open, n, ms) {
-              rep('upgrade open=' + open + ' iter=' + readVault().crypto.iter + ' pure=' + n + ' addr0 same=' + (getWalletAddress(0) === addr0));
+              rep('upgrade open=' + open + ' iter=' + (function (c) { return c.kdf === 'argon2id' ? 'argon2id/' + c.m + '/' + c.t + '/' + c.p : c.iter; })(readVault().crypto) + ' pure=' + n + ' addr0 same=' + (getWalletAddress(0) === addr0));
               rep('upgrade ms=' + ms);
-              // And the other way: the page's own code opens the record the shell wrote.
-              withWalletSeed(function () {
-                var v = readVault(), k = WalletCrypto.verifyPassword(P.walletPass, v.crypto);
-                rep('page opens shell record=' + (!!k && WalletCrypto.decrypt(v.wallet, k) === WalletHost.seed() && WalletCrypto.decrypt(v.keys, k) === '{}'));
-              });
+              // And the other way: the page's own code opens the record the
+              // shell wrote, from the Argon2id bytes the shell derives for it.
+              WalletHost.revealSeed(P.walletPass).then(function (seed) {
+                var v = readVault();
+                return WalletCrypto.prepare(P.walletPass, v.crypto).then(function () {
+                  var k = WalletCrypto.verifyPassword(P.walletPass, v.crypto);
+                  WalletCrypto.forget();
+                  rep('page opens shell record=' + (!!k && WalletCrypto.decrypt(v.wallet, k) === seed && WalletCrypto.decrypt(v.keys, k) === '{}'));
+                });
+              }, function (e) { rep('error no seed to compare: ' + e); });
               drained(function () {
                 lockWallet();
                 unlockByDialog(P.walletPass, function (open, n) {
@@ -408,38 +726,70 @@ function tauriScript(params) {
               $('[name="wallet_password"]').val(P.newPass);
               $('[name="wallet_confirm_password"]').val(P.newPass);
             }, function () { return readVault().crypto.salt !== salt; }, function (changed, n) {
-              rep('change ok=' + changed + ' iter=' + readVault().crypto.iter + ' pure=' + n);
+              rep('change ok=' + changed + ' iter=' + (function (c) { return c.kdf === 'argon2id' ? 'argon2id/' + c.m + '/' + c.t + '/' + c.p : c.iter; })(readVault().crypto) + ' pure=' + n);
               lockWallet();
               unlockByDialog(P.walletPass, function (open) {
                 rep('old password open=' + open);
                 unlockByDialog(P.newPass, function (open, n) {
                   rep('new password open=' + open + ' pure=' + n + ' addr0 same=' + (getWalletAddress(0) === addr0));
-                  importKey();
+                  exportBackup();
                 });
               });
             });
           });
         };
+        var exportBackup = function () {
+          // A backup written under the shell is keyed with Argon2id by the
+          // shell's own command, and opens again only with its password.
+          var whenDerived = function (fn) {
+            var t = setInterval(function () { if (!FW.DERIVING_KEYS) { clearInterval(t); fn(); } }, 50);
+          };
+          var made = null, head = { ok: false }, res = null, wrong = null;
+          withWalletKeys([[P.backupPass, true, null]], function () {
+            try { made = WalletBackup.create(WalletBackup.collect(ls), P.backupPass, { app: backupAppVersion() }); } catch (e) { rep('error backup ' + e.message); }
+          });
+          whenDerived(function () {
+            if (made) head = WalletBackup.readHeader(made);
+            var kdf = head.ok ? head.header.kdf : null;
+            withWalletKeys([[P.backupPass, false, kdf]], function () { if (made) res = WalletBackup.open(made, P.backupPass); });
+            whenDerived(function () {
+              withWalletKeys([['not ' + P.backupPass, false, kdf]], function () { if (made) wrong = WalletBackup.open(made, 'not ' + P.backupPass); });
+              whenDerived(function () {
+                var k = kdf || {};
+                rep('shell backup v=' + (head.ok ? head.header.v : 'none') + ' kdf=' + k.kdf + '/' + k.m + '/' + k.t + '/' + k.p
+                  + ' open=' + !!(res && res.ok) + ' same=' + !!(res && res.ok && res.entries.walletVault === ls.getItem('walletVault'))
+                  + ' wrong=' + (wrong ? wrong.error : 'none'));
+                importKey();
+              });
+            });
+          });
+        };
         var importKey = function () {
-          // A private key made here for the test: imported, kept across a lock,
-          // readable for signing, then removed with its address.
-          var wif = new window.bc.PrivateKey().toWIF(), a = addWalletPrivkey(wif);
-          until(function () { return WalletHost.session.imported.indexOf(a) !== -1; }, function (stored) {
-            rep('import stored=' + stored + ' page ' + held());
+          // A private key made here for the test, typed plain and with the
+          // segwit prefix beside a line that is no key: the shell files each
+          // under the address the page's libraries give that key, keeps it
+          // across a lock, and drops it with its address.
+          var key = new window.bc.PrivateKey(), wif = key.toWIF(), a = key.toAddress(window.bc.Networks.livenet).toString(),
+            b = bitcoinjs.payments.p2wpkh({ pubkey: key.toPublicKey().toBuffer(), network: bitcoinjs.networks.bitcoin }).address;
+          var kept = function (x) { return WalletHost.session.imported.indexOf(x) !== -1; };
+          var listed = function (x) { return FW.WALLET_ADDRESSES.some(function (i) { return i.address === x && i.type == 2; }); };
+          importPrivateKeys([wif, 'not a key', 'p2wpkh:' + wif], function (bad, failed) {
+            rep('import stored=' + (kept(a) && listed(a)) + ' segwit=' + (kept(b) && listed(b)) + ' bad=' + bad + ' failed=' + failed + ' page ' + held());
             lockWallet();
             unlockByDialog(P.newPass, function () {
-              withAddressKey('mainnet', a, function () {
-                rep('import kept=' + (WalletHost.session.imported.indexOf(a) !== -1) + ' key same=' + (getPrivateKey('mainnet', a) === wif));
+              answer(WalletHost.revealKey(P.newPass, false, null, a), function (k) { return k === wif; }).then(function (same) {
+                rep('import kept=' + (kept(a) && kept(b)) + ' key same=' + same);
               });
               // Unlocked with an imported key in the record: still none in the page.
               drained(function () { rep('unlocked with import page ' + held()); });
               drained(function () {
                 removeWalletAddress(a);
-                until(function () { return WalletHost.session.imported.indexOf(a) === -1; }, function () {
+                removeWalletAddress(b);
+                until(function () { return !kept(a) && !kept(b); }, function () {
                   drained(function () {
                     lockWallet();
                     unlockByDialog(P.newPass, function (open) {
-                      rep('import removed=' + (open && WalletHost.session.imported.indexOf(a) === -1));
+                      rep('import removed=' + (open && !kept(a) && !kept(b)));
                       autoBtcpayKeys();
                     });
                   });
@@ -455,14 +805,35 @@ function tauriScript(params) {
             function () { $('[name="wallet_password"]').val(P.newPass); },
             function () { return WalletHost.session.autopay && !isWalletUnlocked(); },
             function (on, n) {
-              withAddressKey('mainnet', addr0, function () {
-                rep('btcpay on=' + on + ' locked=' + !isWalletUnlocked() + ' key same=' + (getPrivateKey('mainnet', addr0) === P.wif0) + ' pure=' + n + ' page ' + held());
+              // Locked, the shell shows no key and no seed, even for the right password.
+              answer(WalletHost.revealKey(P.newPass, false, 0, addr0)).then(function (key) {
+                rep('btcpay on=' + on + ' locked=' + !isWalletUnlocked() + ' key=' + key + ' pure=' + n + ' page ' + held());
               });
-              withWalletSeed(function () { rep('btcpay seed=' + (WalletHost.seed() !== null)); });
+              answer(WalletHost.revealSeed(P.newPass)).then(function (seed) { rep('btcpay seed=' + seed); });
+              // Locked with Auto-BTCpay on, the shell signs a BTCpay inside the limits and counts it,
+              // and signs nothing else; off, it signs nothing.
+              var pay = P.signCases.filter(function (c) { return c.name === 'btcpay'; })[0];
+              var limits = function () { return WalletHost.autopayLimits().then(function (l) { return l || {}; }, function () { return {}; }); };
               drained(function () {
-                disableBtcpayAutopay();
-                withAddressKey('mainnet', addr0, function () { rep('btcpay off key=' + getPrivateKey('mainnet', addr0)); });
-                drained(finishUnlock);
+                limits().then(function (before) {
+                  signCase(pay, function (signed) {
+                    rep('btcpay locked=' + !isWalletUnlocked() + ' signed=' + (typeof signed === 'string' && bare(signed) === bare(pay.unsigned) && ecdsaVerifies(pay, signed)) + ' page ' + held());
+                    limits().then(function (after) {
+                      rep('btcpay limits ' + after.per_payment + '/' + after.per_day + ' counted=' + (after.spent_today - before.spent_today === 10000 + pay.fee));
+                      signCase(P.signCases[0], function (signed) {
+                        rep('btcpay locked other sign=' + signed + ' text=' + signErrorText());
+                        disableBtcpayAutopay();
+                        answer(WalletHost.revealKey(P.newPass, false, 0, addr0)).then(function (key) { rep('btcpay off key=' + key); });
+                        drained(function () {
+                          signCase(pay, function (signed) {
+                            rep('btcpay off sign=' + signed + ' text=' + signErrorText());
+                            finishUnlock();
+                          });
+                        });
+                      });
+                    });
+                  });
+                });
               });
             });
         };
@@ -472,20 +843,36 @@ function tauriScript(params) {
 })(${JSON.stringify(params)});`;
 }
 
+// What the shell build reports for the transactions it does not sign.
+const SIGN_REPORT = {
+  taproot: 'sign tx taproot same=true verifies=true fresh=true',
+  'legacy v1': 'sign tx legacy v1 composed=true verifies=true release=same',
+  'segwit final': 'sign tx segwit final composed=true verifies=true release=same',
+  'unknown data': 'sign tx unknown data not signed: Error signing transaction! Frogwallet does not recognise the Counterparty data in this transaction, so it did not sign it.',
+  p2sh: 'sign tx p2sh not signed: Error signing transaction! Frogwallet does not sign the P2SH data encoding.',
+};
+const btc = (sats) => `${Math.floor(sats / 1e8)}.${String(sats % 1e8).padStart(8, '0')} BTC`;
+
 async function tauri(app, nwResult) {
   const r = JSON.parse(readFileSync(nwResult, 'utf8'));
+  // What the Tauri build must match is the release, not whatever NW.js build was at hand.
+  if (r.version !== REFERENCE_VERSION || r.isNwjs !== true) throw new Error(`the reference result is from version ${r.version}, not the ${REFERENCE_VERSION} NW.js release`);
+  const views = (r.keyViews || []).map((v) => typeof v.shown === 'string' && v.shown.startsWith('p2wpkh:'));
+  if (views.length !== 2 || views[0] !== true || views[1] !== false) throw new Error('the reference result has no private key views for a Segwit and a Taproot address; make it again with this script');
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'fw-app-check-')));
   const savePath = join(dir, 'freewallet-backup.json');
   let saved = null;
   const probe = join(dir, 'unpicked.txt');
   const script = join(dir, 'test.js');
   writeFileSync(script, tauriScript({ words: r.words, backup: r.backup, backupPass: BACKUP_PASS, walletPass: WALLET_PASS, newPass: 'throwaway wallet 3', probe,
-    addrs: r.addrs, sig: r.sig, wif0: r.wif0, taproot: r.taproot, addressList: r.addressList, message: SIGN_MESSAGE }), { mode: 0o600 });
+    addrs: r.addrs, sig: r.sig, wif0: r.wif0, taproot: r.taproot, addressList: r.addressList, message: SIGN_MESSAGE,
+    signCases: r.signCases, signEnvelopes: r.signEnvelopes, keyViews: r.keyViews }), { mode: 0o600 });
   const lines = [];
-  const child = spawn(macosBinary(app), TAURI_ARGS, { env: { ...process.env, FW_TEST_SCRIPT: script, FW_TEST_PICK: savePath }, stdio: ['ignore', 'pipe', 'inherit'], detached: true });
+  // FW_TEST_APPROVE answers the shell's "Sign this?" box, whose text the test build prints.
+  const child = spawn(appBinary(app), TAURI_ARGS, { env: { ...process.env, FW_TEST_SCRIPT: script, FW_TEST_PICK: savePath, FW_TEST_APPROVE: 'sign' }, stdio: ['ignore', 'pipe', 'inherit'], detached: true });
   try {
     await new Promise((resolve, reject) => {
-      const timer = setTimeout(() => reject(new Error('timed out; got: ' + lines.join(' | '))), 600000);
+      const timer = setTimeout(() => reject(new Error('timed out; got: ' + lines.join(' | '))), Number(process.env.FW_CHECK_TIMEOUT_MS) || 600000);
       let buf = '';
       child.stdout.on('data', (d) => {
         buf += d;
@@ -521,38 +908,67 @@ async function tauri(app, nwResult) {
     'wrong password open=false pure=0',
     'unlock open=true page seed=false key=false keys=0',
     'unlock pure=0',
-    'sign key same=true',
+    'message signed page seed=false key=false keys=0',
+    'reveal key wrong=wrong-password right same=true',
+    'reveal seed wrong=wrong-password',
     'sign verifies=true nwjs verifies=true other message=false',
-    'after sign key=false page seed=false key=false keys=0',
-    'private key dialog same=true after key=false',
-    'passphrase dialog same=true after seed=null',
+    ...r.signCases.map((c) => SIGN_REPORT[c.name] || `sign tx ${c.name} composed=true verifies=true release=rebuilt`),
+    ...r.signEnvelopes.map((e) => `sign envelope ${e.name} same=true verifies=true fresh=true commit=true`),
+    // Every transaction but the P2SH one reaches the shell, which is never asked for a key
+    `sign keys shown=0 shell asked=${r.signCases.length - 1 + r.signEnvelopes.length} page seed=false key=false keys=0`,
+    'locked sign=false text=Error signing transaction! The wallet is locked.',
+    'reopened sign same=true text=Error signing transaction!',
+    // What the shell's box said before it signed: a payment, a BTCpay, an envelope
+    ...r.signCases.filter((c) => c.name === 'segwit' || c.name === 'taproot').map((c) => `box Sign this transaction? | From: ${c.source} | Bitcoin payment, with no Counterparty data. |  | Bitcoin out: 0.00010000 BTC to ${c.destination} | Fee: ${btc(c.fee)} | Change: 0.00020000 BTC back to your address`),
+    ...r.signCases.filter((c) => c.name === 'btcpay').map((c) => `box Sign this transaction? | From: ${c.source} | Counterparty: BTCpay, the bitcoin side of an order match | Order match: ${'aa'.repeat(32)}_${'bb'.repeat(32)} | The wallet cannot check that this order match is real. |  | Bitcoin out: 0.00010000 BTC to ${c.destination} | Fee: ${btc(c.fee)} | Change: 0.00020000 BTC back to your address`),
+    ...r.signEnvelopes.map((e) => `box Sign this transaction? | From: ${e.source} | Counterparty: Broadcast | The wallet did not check the details. |  | Bitcoin out: none to other addresses | Fee: ${btc(e.fee)} | Change: 0.00040000 BTC back to your address |  | This signs two transactions: a commit, and the reveal that spends it.`),
+    'btcpay locked=true signed=true page seed=false key=false keys=0',
+    'btcpay limits 1000000/5000000 counted=true',
+    'btcpay locked other sign=false text=Error signing transaction! The wallet is locked.',
+    'btcpay off sign=false text=Error signing transaction! The wallet is locked.',
+    'after sign page seed=false key=false keys=0',
+    'private key dialog wrong password shown=false',
+    'private key dialog same=true',
+    'passphrase dialog wrong password shown=false',
+    'passphrase dialog same=true page seed=false key=false keys=0',
+    'private key view 1 asked=true same=true prefix=true',
+    'private key view 2 asked=true same=true prefix=false',
     'downgraded iter=310000 locked=true',
-    'upgrade open=true iter=600000 pure=0 addr0 same=true',
+    'upgrade open=true iter=argon2id/65536/3/1 pure=0 addr0 same=true',
     'page opens shell record=true',
     'reopen open=true pure=0 addr0 same=true',
     'change with wrong current ok=false',
-    'change ok=true iter=600000 pure=0',
+    'change ok=true iter=argon2id/65536/3/1 pure=0',
     'old password open=false',
     'new password open=true pure=0 addr0 same=true',
-    'import stored=true page seed=false key=false keys=0',
+    'shell backup v=2 kdf=argon2id/65536/3/1 open=true same=true wrong=password',
+    'import stored=true segwit=true bad=1 failed=false page seed=false key=false keys=0',
     'import kept=true key same=true',
     'unlocked with import page seed=false key=false keys=0',
     'import removed=true',
-    'btcpay on=true locked=true key same=true pure=0 page seed=false key=false keys=0',
-    'btcpay seed=false',
-    'btcpay off key=false',
+    'btcpay on=true locked=true key=locked pure=0 page seed=false key=false keys=0',
+    'btcpay seed=locked',
+    'btcpay off key=locked',
     'shell after reset unlocked=false autopay=false',
-    `created addresses=${r.addressList.split(',').length} same=true taproot same=true unlocked=true iter=600000 page seed=false key=false keys=0`,
+    `created addresses=${r.addressList.split(',').length} same=true taproot same=true unlocked=true iter=argon2id/65536/3/1 page seed=false key=false keys=0`,
     'created kinds legacy,segwit,taproot,testnet segwit,testnet legacy=10,10,1,10,10',
     'check password right=true wrong=false',
-    'legacy migrated=true unlocked=true addr0 same=true iter=600000 page seed=false key=false keys=0',
+    'legacy migrated=true unlocked=true addr0 same=true iter=argon2id/65536/3/1 page seed=false key=false keys=0',
     'legacy reopen open=true legacy copy gone=true',
     'removed again hasWallet=false',
     'removed legacy hasWallet=false',
     'removed hasWallet=false',
     `imported addr0=${r.addrs[0]} selected=${r.walletAddress}`,
   ];
+  const names = r.signCases.map((c) => c.name).join(',') + ' / ' + r.signEnvelopes.map((e) => e.name).join(',');
+  if (names !== 'legacy,legacy to segwit,segwit,segwit 2,taproot,btcpay,unknown data,legacy v1,segwit final,p2sh / segwit,taproot') want.push('every signing case from the NW.js build (got ' + names + ')');
   const missing = want.filter((w) => !lines.includes(w));
+  if (!lines.some((l) => l.startsWith('box Sign this message? | With: ') && l.includes(' | Message: | ' + SIGN_MESSAGE + ' | '))) missing.push('the box for a signed message, with its text');
+  // A transaction the shell refuses, or is not asked about, puts no box on the screen
+  const boxes = lines.filter((l) => l.startsWith('box Sign this transaction?')).length;
+  const signedOnScreen = r.signCases.length - 2 + r.signEnvelopes.length + 1;
+  if (boxes !== signedOnScreen) missing.push(`one box for each transaction signed while unlocked (${signedOnScreen}, got ${boxes})`);
+  for (const l of lines.filter((l) => l.startsWith('error '))) missing.push('no error reported (got: ' + l + ')');
   if (!lines.some((l) => /^ui .* host=tauri isNW=false /.test(l))) missing.push('ui host=tauri isNW=false');
   // Derived in JS, this unlock takes far longer than five seconds.
   const unlockMs = Number((lines.find((l) => l.startsWith('unlock ms=')) || '').slice(10) || NaN);
@@ -561,7 +977,7 @@ async function tauri(app, nwResult) {
     console.log('FAIL, missing:\n  ' + missing.join('\n  '));
     process.exit(1);
   }
-  console.log('PASS: same addresses, signature and keys as the NW.js build, backup imported, unpicked paths refused');
+  console.log('PASS: same addresses, signed transactions and keys as the NW.js build, backup imported, unpicked paths refused');
 }
 
 // Artwork check. A remote image, a missing remote image and a plain-http image
@@ -662,7 +1078,7 @@ async function art(app) {
       missing: ART_BASE + 'fw-art-check-missing.png',
       plain: ART_BASE.replace('https:', 'http:') + ART_FILE,
     }), { mode: 0o600 });
-    const child = spawn(macosBinary(app), TAURI_ARGS, { env: { ...process.env, FW_TEST_SCRIPT: script }, stdio: ['ignore', 'pipe', 'inherit'], detached: true });
+    const child = spawn(appBinary(app), TAURI_ARGS, { env: { ...process.env, FW_TEST_SCRIPT: script }, stdio: ['ignore', 'pipe', 'inherit'], detached: true });
     try {
       await new Promise((resolve, reject) => {
         const timer = setTimeout(() => reject(new Error('timed out; got: ' + lines.join(' | '))), 120000);
@@ -760,8 +1176,7 @@ function serversScript(params) {
       loadPage('settings', function () { setTimeout(function () {
         var shown = $('#servers fieldset').filter(function () { return this.style.display !== 'none'; }).length;
         var notice = $('#servers-built-in');
-        rep('settings fieldsets=' + $('#servers fieldset').length + ' shown=' + shown + ' notice=' + (notice.length === 1 && notice.css('display') !== 'none')
-          + ' donations=' + ($('#donations').length !== 1 ? 'missing' : $('#donations').css('display') === 'none' ? 'hidden' : 'shown'));
+        rep('settings fieldsets=' + $('#servers fieldset').length + ' shown=' + shown + ' notice=' + (notice.length === 1 && notice.css('display') !== 'none'));
         // Press Save with a changed host, the way the page's own form does.
         $('#mainnet-cp-host').val('changed.example.org');
         $('#settings-form').submit();
@@ -811,7 +1226,7 @@ async function servers(app) {
   // The address is the well-known burn address: a balance lookup for it names no wallet.
   writeFileSync(script, serversScript({ custom: JSON.stringify(CUSTOM_SERVERS), address: '1BitcoinEaterAddressDontSendf59kuE', others: OTHER_REQUESTS }), { mode: 0o600 });
   const lines = [];
-  const child = spawn(macosBinary(app), TAURI_ARGS, { env: { ...process.env, FW_TEST_SCRIPT: script }, stdio: ['ignore', 'pipe', 'inherit'], detached: true });
+  const child = spawn(appBinary(app), TAURI_ARGS, { env: { ...process.env, FW_TEST_SCRIPT: script }, stdio: ['ignore', 'pipe', 'inherit'], detached: true });
   try {
     await new Promise((resolve, reject) => {
       const timer = setTimeout(() => reject(new Error('timed out; got: ' + lines.join(' | '))), 150000);
@@ -836,7 +1251,7 @@ async function servers(app) {
   const want = [
     'servers builtIn=true cp=https://cp20-api.tokenscan.io:4001 api=https://cp20.tokenscan.io testnetApi=https://cp20-testnet.tokenscan.io testnetSsl=true stored=true',
     'save wrote=false stored=true',
-    'settings fieldsets=2 shown=0 notice=true donations=hidden',
+    'settings fieldsets=2 shown=0 notice=true',
     'submit host=cp20-api.tokenscan.io stored=true',
     'balance type=number sources=blockcypher,blockstream,chain.so',
     'refused http=0',

@@ -3,7 +3,8 @@
 //!
 //! The record (localStorage `walletVault`, written by js/freewallet-desktop.js
 //! `writeVault`) is `{v, crypto, wallet, keys}`: `crypto` is the password
-//! descriptor (PBKDF2 salt, round count, verifier), and `wallet` and `keys` are
+//! descriptor (the key derivation, its salt and cost, and a verifier), and
+//! `wallet` and `keys` are
 //! AES-256-CBC blobs with an HMAC-SHA256 tag over the stored IV and ciphertext
 //! strings (js/wallet-crypto.js). `wallet` holds the seed as hex; `keys` holds
 //! the imported private keys as a JSON object of address to WIF.
@@ -15,6 +16,7 @@
 //! follows it.
 
 use aes::Aes256;
+use argon2::{Algorithm, Argon2, Params, Version};
 use base64::{engine::general_purpose::STANDARD as BASE64, Engine};
 use cbc::cipher::{block_padding::Pkcs7, BlockDecryptMut, BlockEncryptMut, KeyIvInit};
 use hmac::{Hmac, Mac};
@@ -25,8 +27,20 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256, Sha512};
 use zeroize::Zeroizing;
 
-/// The round count a new key gets, and below which a stored one is replaced.
-pub const DEFAULT_ITERATIONS: u32 = 600_000;
+/// The Argon2id cost a new key gets: memory in KiB, passes, lanes. A stored
+/// key derived any other way, or at a lower memory or pass count, is replaced.
+pub const ARGON2_MEMORY_KIB: u32 = 65_536;
+pub const ARGON2_PASSES: u32 = 3;
+pub const ARGON2_LANES: u32 = 1;
+// The Argon2id costs a stored record may ask for. The floor is the lowest
+// setting worth accepting; the ceiling keeps a crafted record from asking this
+// process for more memory or time than a wallet would ever have been given.
+const ARGON2_MIN_MEMORY_KIB: u32 = 19_456;
+const ARGON2_MAX_MEMORY_KIB: u32 = 1_048_576;
+const ARGON2_MAX_PASSES: u32 = 16;
+const ARGON2_MAX_LANES: u32 = 4;
+const PBKDF2: &str = "pbkdf2-sha256";
+const ARGON2ID: &str = "argon2id";
 // The bounds js/wallet-crypto.js applies to a stored round count.
 const MIN_ITERATIONS: u32 = 50_000;
 const MAX_ITERATIONS: u32 = 2_000_000;
@@ -51,13 +65,53 @@ pub struct Descriptor {
     pub v: u32,
     #[serde(default = "kdf_name")]
     pub kdf: String,
-    pub iter: u32,
+    /// PBKDF2 only: the round count.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub iter: Option<u32>,
+    /// Argon2id only: memory in KiB, passes, lanes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub m: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub t: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub p: Option<u32>,
     pub salt: String,
     pub verifier: String,
 }
 
 fn kdf_name() -> String {
-    "pbkdf2-sha256".to_string()
+    PBKDF2.to_string()
+}
+
+/// A key derivation and its cost, as one descriptor states it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kdf {
+    Pbkdf2 { iterations: u32 },
+    Argon2id { memory_kib: u32, passes: u32, lanes: u32 },
+}
+
+/// The cost a new key gets.
+pub const DEFAULT_KDF: Kdf = Kdf::Argon2id { memory_kib: ARGON2_MEMORY_KIB, passes: ARGON2_PASSES, lanes: ARGON2_LANES };
+
+/// The derivation a descriptor names, or None when it names none this code
+/// accepts: an unknown name, a cost out of bounds, or the other derivation's
+/// fields present.
+pub fn kdf_of(d: &Descriptor) -> Option<Kdf> {
+    match (d.kdf.as_str(), d.iter, d.m, d.t, d.p) {
+        (PBKDF2, Some(iterations), None, None, None) if (MIN_ITERATIONS..=MAX_ITERATIONS).contains(&iterations) => {
+            Some(Kdf::Pbkdf2 { iterations })
+        }
+        (ARGON2ID, None, Some(memory_kib), Some(passes), Some(lanes)) => argon2id_cost(memory_kib, passes, lanes),
+        _ => None,
+    }
+}
+
+/// An Argon2id cost, or None when it is outside what a stored record may ask.
+pub fn argon2id_cost(memory_kib: u32, passes: u32, lanes: u32) -> Option<Kdf> {
+    ((ARGON2_MIN_MEMORY_KIB..=ARGON2_MAX_MEMORY_KIB).contains(&memory_kib)
+        && (1..=ARGON2_MAX_PASSES).contains(&passes)
+        && (1..=ARGON2_MAX_LANES).contains(&lanes))
+    .then_some(Kdf::Argon2id { memory_kib, passes, lanes })
 }
 
 #[derive(Serialize, Deserialize)]
@@ -97,26 +151,39 @@ fn to_hex(bytes: &[u8]) -> String {
     hex::encode(bytes)
 }
 
-fn random(buf: &mut [u8]) -> Result<(), VaultError> {
+pub(crate) fn random(buf: &mut [u8]) -> Result<(), VaultError> {
     getrandom::fill(buf).map_err(|_| VaultError::NoRandom)
 }
 
-/// The keys and the verifier for a password under a salt and round count.
-fn derive_keys(password: &str, salt: &[u8], iterations: u32) -> (Keys, String) {
+/// The 96 bytes a password gives under a salt and a derivation: the
+/// encryption key, the tag key, and the bytes the verifier is the hash of.
+pub fn derive_bytes(password: &str, salt: &[u8], kdf: Kdf) -> Result<Zeroizing<[u8; 96]>, VaultError> {
     let mut out = Zeroizing::new([0u8; 96]);
-    pbkdf2_hmac::<Sha256>(password.as_bytes(), salt, iterations, out.as_mut());
+    match kdf {
+        Kdf::Pbkdf2 { iterations } => pbkdf2_hmac::<Sha256>(password.as_bytes(), salt, iterations, out.as_mut()),
+        Kdf::Argon2id { memory_kib, passes, lanes } => {
+            let params = Params::new(memory_kib, passes, lanes, Some(96)).map_err(|_| VaultError::Malformed)?;
+            Argon2::new(Algorithm::Argon2id, Version::V0x13, params)
+                .hash_password_into(password.as_bytes(), salt, out.as_mut())
+                .map_err(|_| VaultError::Malformed)?;
+        }
+    }
+    Ok(out)
+}
+
+/// The keys and the verifier for a password under a salt and a derivation.
+fn derive_keys(password: &str, salt: &[u8], kdf: Kdf) -> Result<(Keys, String), VaultError> {
+    let out = derive_bytes(password, salt, kdf)?;
     let mut enc = Zeroizing::new([0u8; 32]);
     let mut mac = Zeroizing::new([0u8; 32]);
     enc.copy_from_slice(&out[0..32]);
     mac.copy_from_slice(&out[32..64]);
-    (Keys { enc, mac }, to_hex(&Sha256::digest(&out[64..96])))
+    Ok((Keys { enc, mac }, to_hex(&Sha256::digest(&out[64..96]))))
 }
 
-fn usable(d: &Descriptor) -> bool {
-    d.v == 2
-        && (MIN_ITERATIONS..=MAX_ITERATIONS).contains(&d.iter)
-        && d.salt.len() == SALT_BYTES * 2
-        && d.salt.bytes().all(|b| b.is_ascii_hexdigit())
+/// The derivation of a descriptor in the stored format, or None.
+fn usable(d: &Descriptor) -> Option<Kdf> {
+    (d.v == 2 && d.salt.len() == SALT_BYTES * 2 && d.salt.bytes().all(|b| b.is_ascii_hexdigit())).then(|| kdf_of(d)).flatten()
 }
 
 /// Equal without an early exit, so a near miss takes as long as a far one.
@@ -174,11 +241,9 @@ pub fn valid_imported(imported_json: &str) -> bool {
 /// Open a stored record with its password.
 pub fn open(record_json: &str, password: &str) -> Result<Opened, VaultError> {
     let record: Record = serde_json::from_str(record_json).map_err(|_| VaultError::Malformed)?;
-    if record.v != 2 || !usable(&record.crypto) {
-        return Err(VaultError::Malformed);
-    }
+    let kdf = usable(&record.crypto).filter(|_| record.v == 2).ok_or(VaultError::Malformed)?;
     let salt = hex::decode(&record.crypto.salt).map_err(|_| VaultError::Malformed)?;
-    let (keys, verifier) = derive_keys(password, &salt, record.crypto.iter);
+    let (keys, verifier) = derive_keys(password, &salt, kdf)?;
     if !same(verifier.as_bytes(), record.crypto.verifier.to_ascii_lowercase().as_bytes()) {
         return Err(VaultError::WrongPassword);
     }
@@ -191,6 +256,13 @@ pub fn open(record_json: &str, password: &str) -> Result<Opened, VaultError> {
         return Err(VaultError::Damaged);
     }
     Ok(Opened { descriptor: record.crypto, keys, seed_hex, imported_json })
+}
+
+/// Whether a password is the one these keys were derived from.
+pub fn matches(descriptor: &Descriptor, keys: &Keys, password: &str) -> bool {
+    let (Some(kdf), Ok(salt)) = (usable(descriptor), hex::decode(&descriptor.salt)) else { return false };
+    let Ok((derived, _)) = derive_keys(password, &salt, kdf) else { return false };
+    same(derived.enc.as_slice(), keys.enc.as_slice()) & same(derived.mac.as_slice(), keys.mac.as_slice())
 }
 
 /// Write a record under keys already derived for `descriptor`, then open what
@@ -208,17 +280,32 @@ pub fn seal_with(descriptor: &Descriptor, keys: &Keys, seed_hex: &str, imported_
         .map_err(|_| VaultError::Malformed)
 }
 
-/// A new descriptor and its keys for a password: a random salt at `iterations`.
-pub fn new_keys(password: &str, iterations: u32) -> Result<(Descriptor, Keys), VaultError> {
-    let mut salt = [0u8; SALT_BYTES];
-    random(&mut salt)?;
-    let (keys, verifier) = derive_keys(password, &salt, iterations);
-    Ok((Descriptor { v: 2, kdf: kdf_name(), iter: iterations, salt: to_hex(&salt), verifier }, keys))
+/// A descriptor for a derivation, salt and verifier.
+fn descriptor_for(kdf: Kdf, salt: &[u8], verifier: String) -> Descriptor {
+    let (name, iter, m, t, p) = match kdf {
+        Kdf::Pbkdf2 { iterations } => (PBKDF2, Some(iterations), None, None, None),
+        Kdf::Argon2id { memory_kib, passes, lanes } => (ARGON2ID, None, Some(memory_kib), Some(passes), Some(lanes)),
+    };
+    Descriptor { v: 2, kdf: name.to_string(), iter, m, t, p, salt: to_hex(salt), verifier }
 }
 
-/// Whether a stored descriptor's round count is below the current default.
+/// A new descriptor and its keys for a password: a random salt at the default
+/// cost.
+pub fn new_keys(password: &str) -> Result<(Descriptor, Keys), VaultError> {
+    new_keys_with(password, DEFAULT_KDF)
+}
+
+fn new_keys_with(password: &str, kdf: Kdf) -> Result<(Descriptor, Keys), VaultError> {
+    let mut salt = [0u8; SALT_BYTES];
+    random(&mut salt)?;
+    let (keys, verifier) = derive_keys(password, &salt, kdf)?;
+    Ok((descriptor_for(kdf, &salt, verifier), keys))
+}
+
+/// Whether a stored key is weaker than a new one would be: derived by PBKDF2,
+/// or by Argon2id with less memory or fewer passes than the default.
 pub fn needs_upgrade(descriptor: &Descriptor) -> bool {
-    descriptor.iter < DEFAULT_ITERATIONS
+    !matches!(kdf_of(descriptor), Some(Kdf::Argon2id { memory_kib, passes, .. }) if memory_kib >= ARGON2_MEMORY_KIB && passes >= ARGON2_PASSES)
 }
 
 /// One node of the key tree: a private key and its chain code.
@@ -457,8 +544,13 @@ mod tests {
         let v = vectors();
         let seed = text(&v["wallets"][3], "seed");
         let imported = r#"{"1BoatSLRHtKNngkdXEeobR76b53LETtpyT":"not a real key"}"#;
-        let (descriptor, keys) = new_keys("a new password 9", 50_000).unwrap();
+        let (descriptor, keys) = new_keys("a new password 9").unwrap();
+        assert_eq!(kdf_of(&descriptor), Some(DEFAULT_KDF));
         let record = seal_with(&descriptor, &keys, seed, imported).unwrap();
+        let stored: Value = serde_json::from_str(&record).unwrap();
+        assert_eq!(stored["crypto"]["kdf"], "argon2id");
+        assert_eq!((stored["crypto"]["m"].as_u64(), stored["crypto"]["t"].as_u64(), stored["crypto"]["p"].as_u64()), (Some(65_536), Some(3), Some(1)));
+        assert!(stored["crypto"].get("iter").is_none());
         let opened = open(&record, "a new password 9").unwrap();
         assert_eq!(opened.seed_hex.as_str(), seed);
         assert_eq!(opened.imported_json.as_str(), imported);
@@ -468,15 +560,95 @@ mod tests {
         // The same contents sealed twice differ: each blob gets its own IV.
         assert_ne!(seal_with(&descriptor, &keys, seed, imported).unwrap(), record);
         // A second key for the same password has its own salt.
-        assert_ne!(new_keys("a new password 9", 50_000).unwrap().0.salt, descriptor.salt);
+        assert_ne!(new_keys("a new password 9").unwrap().0.salt, descriptor.salt);
+    }
+
+    fn argon2_vectors() -> Value {
+        serde_json::from_str(include_str!("../tests/data/argon2-vectors.json")).unwrap()
+    }
+
+    fn number(v: &Value, field: &str) -> u32 {
+        v[field].as_u64().unwrap() as u32
     }
 
     #[test]
-    fn upgrade_is_due_only_below_the_default() {
-        let d = |iter| Descriptor { v: 2, kdf: kdf_name(), iter, salt: "00".repeat(16), verifier: String::new() };
-        assert!(needs_upgrade(&d(310_000)));
-        assert!(!needs_upgrade(&d(600_000)));
-        assert!(!needs_upgrade(&d(700_000)));
+    fn argon2id_keys_match_the_reference_library() {
+        let v = argon2_vectors();
+        let cases = v["cases"].as_array().unwrap();
+        assert_eq!(cases.len(), 6);
+        for case in cases {
+            let kdf = argon2id_cost(number(case, "m"), number(case, "t"), number(case, "p")).expect("an accepted cost");
+            let salt = hex::decode(text(case, "salt")).unwrap();
+            let (keys, verifier) = derive_keys(text(case, "password"), &salt, kdf).unwrap();
+            assert_eq!(to_hex(keys.enc.as_slice()), text(case, "enc"), "{}", text(case, "name"));
+            assert_eq!(to_hex(keys.mac.as_slice()), text(case, "mac"), "{}", text(case, "name"));
+            assert_eq!(verifier, text(case, "verifier"), "{}", text(case, "name"));
+        }
+    }
+
+    #[test]
+    fn a_record_under_a_reference_argon2id_key_opens() {
+        let v = argon2_vectors();
+        let case = &v["cases"][3];
+        let wallets = vectors();
+        let seed = text(&wallets["wallets"][0], "seed");
+        let kdf = argon2id_cost(number(case, "m"), number(case, "t"), number(case, "p")).unwrap();
+        let salt = hex::decode(text(case, "salt")).unwrap();
+        let (keys, verifier) = derive_keys(text(case, "password"), &salt, kdf).unwrap();
+        let descriptor = descriptor_for(kdf, &salt, verifier);
+        assert_eq!(descriptor.verifier, text(case, "verifier"));
+        let record = seal_with(&descriptor, &keys, seed, "{}").unwrap();
+        assert_eq!(open(&record, text(case, "password")).unwrap().seed_hex.as_str(), seed);
+        assert_eq!(open(&record, "another password").err(), Some(VaultError::WrongPassword));
+    }
+
+    #[test]
+    fn refuses_argon2id_costs_and_mixed_descriptors_out_of_bounds() {
+        let (descriptor, keys) = new_keys_with("a new password 9", Kdf::Argon2id { memory_kib: 19_456, passes: 2, lanes: 1 }).unwrap();
+        let v = vectors();
+        let seed = text(&v["wallets"][0], "seed");
+        let record = seal_with(&descriptor, &keys, seed, "{}").unwrap();
+        assert!(open(&record, "a new password 9").is_ok());
+        let changes = [
+            ("m", Value::from(19_455)),
+            ("m", Value::from(1_048_577)),
+            ("m", Value::Null),
+            ("t", Value::from(0)),
+            ("t", Value::from(17)),
+            ("p", Value::from(0)),
+            ("p", Value::from(5)),
+            ("iter", Value::from(600_000)),
+            ("kdf", Value::from("pbkdf2-sha256")),
+            ("kdf", Value::from("argon2i")),
+            ("kdf", Value::from("scrypt")),
+        ];
+        for (field, value) in changes {
+            let mut parsed: Value = serde_json::from_str(&record).unwrap();
+            parsed["crypto"][field] = value.clone();
+            assert_eq!(open(&parsed.to_string(), "a new password 9").err(), Some(VaultError::Malformed), "{field}={value}");
+        }
+        // A PBKDF2 record that also carries an Argon2id field is refused too.
+        let mut parsed: Value = serde_json::from_str(text(&v["vaults"][0], "record")).unwrap();
+        assert!(open(&parsed.to_string(), text(&v["vaults"][0], "password")).is_ok());
+        parsed["crypto"]["m"] = Value::from(65_536);
+        assert_eq!(open(&parsed.to_string(), text(&v["vaults"][0], "password")).err(), Some(VaultError::Malformed));
+        // So is one that names a derivation this code does not have.
+        let mut parsed: Value = serde_json::from_str(text(&v["vaults"][0], "record")).unwrap();
+        parsed["crypto"]["kdf"] = Value::from("scrypt");
+        assert_eq!(open(&parsed.to_string(), text(&v["vaults"][0], "password")).err(), Some(VaultError::Malformed));
+    }
+
+    #[test]
+    fn upgrade_is_due_for_pbkdf2_and_for_argon2id_below_the_default() {
+        let pbkdf2 = |iterations| descriptor_for(Kdf::Pbkdf2 { iterations }, &[0u8; 16], String::new());
+        let argon2id = |memory_kib, passes, lanes| descriptor_for(Kdf::Argon2id { memory_kib, passes, lanes }, &[0u8; 16], String::new());
+        assert!(needs_upgrade(&pbkdf2(310_000)));
+        assert!(needs_upgrade(&pbkdf2(600_000)));
+        assert!(needs_upgrade(&pbkdf2(2_000_000)));
+        assert!(needs_upgrade(&argon2id(19_456, 3, 1)));
+        assert!(needs_upgrade(&argon2id(65_536, 2, 1)));
+        assert!(!needs_upgrade(&argon2id(65_536, 3, 1)));
+        assert!(!needs_upgrade(&argon2id(131_072, 4, 2)));
     }
 
     #[test]

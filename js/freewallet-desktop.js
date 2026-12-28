@@ -65,6 +65,10 @@ FW.DISPENSERS       = {}; // Dispensers cache
 // Load the last known wallet balances and history
 FW.WALLET_BALANCES = JSON.parse(ls.getItem('walletBalances')) || [];
 FW.WALLET_HISTORY  = JSON.parse(ls.getItem('walletHistory'))  || [];
+// Addresses whose public key is known to be visible, and why (js/key-exposure.js)
+FW.KEY_EXPOSURE = KeyExposure.parse(ls.getItem('walletExposure'));
+FW.SIGNED_BY    = {}; // Signed transaction hex / the address that signed it, until it is broadcast
+FW.COMPOSED     = {}; // Unsigned transaction hex / what the page asked the API to compose
 FW.BALANCE_PRELOAD_STARTED = {};
 
 // Define default server info
@@ -166,16 +170,6 @@ FW.LAZY_LOAD_CONFIG = {
     visibleOnly: true
 };
 
-// Define vars for donation system and load any saved preferences
-FW.DONATE         = {};                               // donation causes cache
-FW.DONATE_DEFAULT = 1000;                             // 1,000 satoshis
-FW.DONATE_TRIGGER = 25000;                            // 25,000 satoshis (amount at which donation is actually added to a tx)
-FW.DONATE_TOTAL   = ls.getItem('donateTotal')   || 0; // Track total donation until we hit FW.DONATE_TRIGGER
-FW.DONATE_COUNT   = ls.getItem('donateCount')   || 0; // Track number of transactions
-FW.DONATE_STATUS  = ls.getItem('donateStatus')  || 0; // 0=disabled (default), 1=enabled, #=% of txs
-FW.DONATE_ADDRESS = ls.getItem('donateAddress') || 'bc1qd0nateja8l9am8tqpzjn9uazhf6dlp9qer2tra';
-FW.DONATE_AMOUNT  = ls.getItem('donateAmount')  || FW.DONATE_DEFAULT;
-
 // Load any auto-lock settings (default to 15 minutes)
 FW.WALLET_AUTOLOCK      = ls.getItem('walletAutoLock') || 15;
 FW.WALLET_LAST_UNLOCKED = Date.now();
@@ -255,7 +249,7 @@ function setCounterpartyAPI(network){
 }
 
 // Handle checking for an updated wallet version against this fork's releases.
-// `message` is set for a user-initiated check (About, Donate), so it also
+// `message` is set for a user-initiated check (About), so it also
 // reports "up to date" and a failed lookup; the startup check stays silent.
 function checkWalletUpgrade(version, message){
     $.ajax({
@@ -270,7 +264,7 @@ function checkWalletUpgrade(version, message){
         if(isNewerVersion(current, version))
             dialogUpdateAvailable(current);
         else if(message)
-            dialogMessage('Current Release', 'You are running the latest version of FreeWallet', false, true);
+            dialogMessage('Current Release', 'You are running the latest version of Frogwallet', false, true);
     }).fail(function(){
         if(message)
             dialogMessage('Current Release', 'The release list could not be reached. Try again later, or open ' + FW.RELEASES_URL, true, true);
@@ -338,8 +332,6 @@ function initWallet(){
     // Check every 60 seconds if we should update the wallet information
     setInterval(checkUpdateWallet, 60000);
     updateWalletOptions();
-    // Populate the donation list
-    updateDonationList();
 }
 
 // Reset/Remove wallet
@@ -357,6 +349,7 @@ function resetWallet(){
     ls.removeItem('walletAddresses');
     ls.removeItem('walletAddressLabel');
     ls.removeItem('walletBalances');
+    ls.removeItem('walletExposure');
     ls.removeItem('walletBalanceOptions');
     ls.removeItem('walletFormat');
     ls.removeItem('walletHistory');
@@ -378,6 +371,7 @@ function resetWallet(){
         WalletHost.reset();
     FW.WALLET_ADDRESS   = null;
     FW.WALLET_ADDRESSES = []
+    FW.KEY_EXPOSURE     = {};
     FW.WALLET_BALANCES  = [];
     FW.WALLET_HISTORY   = [];
     FW.BALANCE_PRELOAD_STARTED = {};
@@ -590,28 +584,111 @@ function walletAddressPublicKey( index, network ){
     return w ? bc.HDPrivateKey.fromSeed(w, network).derive("m/0'/0/" + index).publicKey : null;
 }
 
-// Run fn where getPrivateKey can give the key of an address. The page reads it
-// from its own session; under the shell the key is borrowed for the length of
-// fn, so fn must read it before it returns.
-function withAddressKey( network, address, fn ){
-    if(!WalletHost.active){
-        fn();
-        return;
-    }
+// The index of one of the wallet's own addresses on its account, or null (an
+// imported address has none).
+function addressIndex( address ){
     var index = null;
     FW.WALLET_ADDRESSES.forEach(function(item){
         if(item.address==address && typeof item.index==='number')
             index = item.index;
     });
-    WalletHost.withKey(network=='testnet', index, address, fn);
+    return index;
 }
 
-// Run fn where getWalletPassphrase can give the passphrase.
-function withWalletSeed( fn ){
-    if(WalletHost.active)
-        WalletHost.withSeed(fn);
+// Sign a transaction with the key the shell holds for source. The shell is
+// sent the unsigned transaction and every transaction it spends from; it reads
+// them, shows what the transaction does in a box of its own, and signs when
+// the person there agrees. envelope ({script, reveal}) is given for the commit
+// of a Taproot envelope. Resolves to {transaction, reveal} (signed, hex).
+function hostSignTransaction( network, source, unsignedTx, envelope ){
+    return new Promise(function(resolve, reject){
+        var txids   = FWTaproot.inputTxids(unsignedTx),
+            parents = [],
+            left    = txids.length,
+            missing = function(){ reject(new Error('Could not load a transaction this one spends from')); },
+            timer   = setTimeout(missing, 60000);
+        if(!left)
+            throw new Error('Transaction has no inputs');
+        txids.forEach(function(txid){
+            getTx(network, txid, function(info){
+                if(!info || !info.hex){
+                    clearTimeout(timer);
+                    missing();
+                    return;
+                }
+                parents.push(info.hex);
+                left--;
+                if(left==0){
+                    clearTimeout(timer);
+                    resolve(parents);
+                }
+            });
+        });
+    }).then(function(parents){
+        return WalletHost.signTransaction({
+            testnet:   (network=='testnet'),
+            index:     addressIndex(source),
+            address:   source,
+            unsigned:  unsignedTx,
+            parents:   parents,
+            envelope:  envelope || null,
+            page_says: FW.COMPOSED[unsignedTx] || null
+        });
+    }).then(function(made){
+        if(!made || typeof made.transaction !== 'string' || (envelope && typeof made.reveal !== 'string'))
+            throw new Error('The shell returned no transaction');
+        return made;
+    });
+}
+
+// Remember what the page asked the API to compose, by the unsigned transaction
+// it got back. For a Counterparty message the shell names but does not decode,
+// its box shows this text, marked as not checked.
+function noteComposed( data, o ){
+    var at = (data && typeof data.endpoint === 'string') ? data.endpoint.indexOf('/compose/') : -1,
+        tx = (o && o.result) ? o.result.rawtransaction : false;
+    if(at==-1 || typeof tx !== 'string')
+        return;
+    var params = data.params || {},
+        parts  = [];
+    Object.keys(params).forEach(function(name){
+        var value = params[name];
+        if(value!==null && typeof value !== 'object' && value!=='')
+            parts.push(name + '=' + value);
+    });
+    if(Object.keys(FW.COMPOSED).length >= 20)
+        FW.COMPOSED = {};
+    FW.COMPOSED[tx] = data.endpoint.substr(at + 9) + ': ' + parts.join(', ');
+}
+
+// Keep why a signature was not made, in a few plain words, for signErrorText.
+// The shell refuses with a word; anything else failed in the page.
+function noteSignError( e ){
+    var refusals = {
+        'locked':            'The wallet is locked.',
+        'unknown-address':   'This wallet has no key for that address.',
+        'cancelled':         'Signing was cancelled.',
+        'over-limit':        'This payment is over the Auto-BTCpay limits, so it waits for you to pay it by hand.',
+        'not-a-transaction': 'The transaction could not be read.',
+        'not-your-address':  'The source address does not belong to the signing key.',
+        'input-not-yours':   'The transaction spends an output that does not belong to the signing key.',
+        'parent-mismatch':   'A transaction this one spends from could not be checked.',
+        'unknown-data':      'Frogwallet does not recognise the Counterparty data in this transaction, so it did not sign it.',
+        'unknown-output':    'The transaction has an output Frogwallet cannot explain, so it did not sign it.',
+        'fee-too-high':      'The fee is above what Frogwallet signs (0.01 BTC, or 1,000 satoshis per virtual byte).',
+        'envelope-mismatch': 'The two transactions of this Taproot envelope do not match each other.',
+        'p2sh-data':         'Frogwallet does not sign the P2SH data encoding.'
+    };
+    FW.SIGN_REFUSAL = (typeof e === 'string') ? e : '';
+    if(typeof e !== 'string')
+        FW.SIGN_ERROR = 'The transaction could not be prepared for signing.';
     else
-        fn();
+        FW.SIGN_ERROR = refusals[e] || 'The signature was refused.';
+}
+
+// A short error message for a signing failure, with the reason when one was noted
+function signErrorText(){
+    return 'Error signing transaction!' + (FW.SIGN_ERROR ? ' ' + FW.SIGN_ERROR : '');
 }
 
 // Whether a password is the wallet's: yes or no runs with the answer.
@@ -890,9 +967,10 @@ function isWalletUnlocked(){
     return ss.getItem('wallet')!==null && !!FW.WALLET_ENCKEY;
 }
 
-// Get 12-word passphrase. Under the shell it can be read inside withWalletSeed.
-function getWalletPassphrase(){
-    var w = WalletHost.active ? WalletHost.seed() : getWallet(),
+// Get 12-word passphrase: of the seed given (hex), or of the wallet the page
+// holds. Under the shell the page holds none.
+function getWalletPassphrase( seed ){
+    var w = (typeof seed==='string') ? seed : (WalletHost.active ? false : getWallet()),
         p = false;
     if(w){
         // Counterwallet's Mnemonic wordlist
@@ -1056,11 +1134,79 @@ function setWalletNetwork(network, load=false){
 }
 
 // Handle adding private key to wallet
+// List an address as imported, unless the wallet lists it already. Returns
+// whether it was added.
+function addImportedAddress(address){
+    var net   = FW.WALLET_NETWORK,
+        found = false,
+        cnt   = 0;
+    FW.WALLET_ADDRESSES.forEach(function(item){
+        if(item.address==address)
+            found = true;
+        if(item.network==net && item.type==2)
+            cnt++;
+    });
+    if(found)
+        return false;
+    addWalletAddress((net==2) ? 'testnet' : 'mainnet', address, 'Imported Address #' + (cnt + 1), 2, null);
+    // Save wallet addresses info to disk
+    localStorage.setItem('walletAddresses', JSON.stringify(FW.WALLET_ADDRESSES));
+    return true;
+}
+
+// Import private keys as typed, one per entry. done runs with the number that
+// were not keys and, when the wallet could not store one, the reason.
+function importPrivateKeys(keys, done){
+    var bad = 0;
+    if(!WalletHost.active){
+        keys.forEach(function(key){
+            if(!addWalletPrivkey(key))
+                bad++;
+        });
+        done(bad, false);
+        return;
+    }
+    // The shell reads each key, keeps it and says which address it is for
+    var testnet = (FW.WALLET_NETWORK==2),
+        failed  = false,
+        i       = 0;
+    WalletHost.once(function(){
+        return new Promise(function(resolve){
+            var next = function(){
+                if(i===keys.length){
+                    resolve();
+                    done(bad, failed);
+                    return;
+                }
+                WalletHost.importKey(keys[i++], testnet).then(hostImportedKey, function(e){
+                    if(e==='malformed')
+                        bad++;
+                    else
+                        failed = e;
+                }).then(next, next);
+            };
+            next();
+        });
+    });
+}
+
+// The shell filed a key under r.address and wrote r.record with it
+function hostImportedKey(r){
+    var listed = FW.WALLET_ADDRESSES.filter(function(item){ return item.address==r.address; })[0];
+    storeVaultRecord(r.record);
+    // An address the wallet lists as its own or watches stays as it is, without the key
+    if(listed && listed.type!=2)
+        return WalletHost.removeKey(r.address).then(storeVaultRecord);
+    addImportedAddress(r.address);
+}
+
+// Add a private key to a wallet the page holds itself, and return its address
 function addWalletPrivkey(key){
-    // Verify that the private key is added
+    // Under the shell a key goes to the shell unread (importPrivateKeys)
+    if(WalletHost.active)
+        return false;
     var net     = FW.WALLET_NETWORK,                // Numeric
         network = (net==2) ? 'testnet' : 'mainnet', // Text
-        ls      = localStorage,
         n       = false,
         address = false,
         sanitizedKey = key.replace('p2wpkh:', '');
@@ -1078,34 +1224,11 @@ function addWalletPrivkey(key){
     } catch (e){
         console.log('error : ',e);
     }
-    // Add wallet to address
-    if(address){
-        // Check if the address has alreaday been added to the list
-        var found = false,
-            cnt   = 0;
-        FW.WALLET_ADDRESSES.forEach(function(item){
-            if(item.address==address)
-                found = true;
-            if(item.network==net && item.type==2)
-                cnt++;
-        });
-        if(!found){
-            // Add the address to the wallet 
-            addWalletAddress(network, address, 'Imported Address #' + (cnt + 1), 2, null);
-            // Save wallet addresses info to disk
-            ls.setItem('walletAddresses', JSON.stringify(FW.WALLET_ADDRESSES));
-            if(WalletHost.active){
-                // The shell keeps the key and writes the record that holds it
-                WalletHost.importKey(address, sanitizedKey).then(storeVaultRecord, function(e){
-                    dialogMessage(null, 'The private key could not be saved (' + e + '). Unlock the wallet and import it again.', true);
-                });
-            } else {
-                // Add address and private key to keys array
-                FW.WALLET_KEYS[address] = sanitizedKey;
-                // Re-encrypt the wallet under the current session key
-                persistWallet();
-            }
-        }
+    if(address && addImportedAddress(address)){
+        // Add address and private key to keys array
+        FW.WALLET_KEYS[address] = sanitizedKey;
+        // Re-encrypt the wallet under the current session key
+        persistWallet();
     }
     return address;
 }
@@ -1389,8 +1512,9 @@ function checkBtcpayAuth(){
     // If Auto-BTCpay is enabled, make sure we have unlocked wallet available.
     // Only a wallet the user unlocked is stashed silently; a seed that is in
     // session for a payment in flight is not the user's consent.
+    // Under the shell turning it on always takes the password, and the limits.
     if(enabled && !hasBtcpayKeys()){
-        if(isWalletUnlocked())
+        if(isWalletUnlocked() && !WalletHost.active)
             keepKeysForBtcpay();
         else
             dialogEnableBtcpay();
@@ -1404,15 +1528,24 @@ function hasBtcpayKeys(){
 
 // Keep the unlocked wallet's seed and imported keys available to Auto-BTCpay
 // after a lock: imported-address orders need their own keys, and HD addresses
-// re-derive from the seed. The page keeps a copy in session storage; under the
-// shell the copy stays in the shell.
+// re-derive from the seed. The page keeps a copy in session storage. Under
+// the shell there is nothing to copy: the shell keeps the keys itself
+// (WalletHost.setAutopay).
 function keepKeysForBtcpay(){
-    if(WalletHost.active){
-        WalletHost.setAutopay(true);
+    if(WalletHost.active)
         return;
-    }
     ss.setItem('btcpayWallet', ss.getItem('wallet'));
     ss.setItem('btcpayKeys', JSON.stringify(FW.WALLET_KEYS));
+}
+
+// An amount of BTC typed into a form, in satoshis; false when it is not one
+function btcFieldSatoshis(text){
+    var value = String(text).trim();
+    if(!/^\d+(\.\d{1,8})?$/.test(value))
+        return false;
+    var parts = value.split('.'),
+        sats  = parseInt(parts[0], 10) * 100000000 + parseInt(((parts[1] || '') + '00000000').substr(0, 8), 10);
+    return (sats > 0) ? sats : false;
 }
 
 // What Auto-BTCpay can sign with: [the unlocked wallet, the copy kept for it],
@@ -1663,6 +1796,9 @@ function autoBtcpay(network, o){
             // Remove the order match from the queue and check the queue again after a brief delay
             removeFromBtcpayQueue(o.tx0_hash, o.tx1_hash);
             setTimeout(function(){ processBtcpayQueue(); },1000);
+        } else if(FW.SIGN_REFUSAL=='over-limit'){
+            // Over the limits: this one waits for the manual payment dialog
+            o.autopay = 0;
         }
         // Handle removing the hot-swapped wallet + restored keys if needed, so a
         // locked session returns to holding no secret in memory after the tx.
@@ -1729,6 +1865,32 @@ function updateBTCBalance(address, callback){
     });
 }
 
+// Record that an address's public key is visible (why: 'spent' or 'signed')
+function noteKeyExposure(address, why){
+    if(!KeyExposure.record(FW.KEY_EXPOSURE, address, why))
+        return;
+    ls.setItem('walletExposure', JSON.stringify(FW.KEY_EXPOSURE));
+    if($('.address-list').length)
+        updateAddressList();
+}
+
+// A signed transaction was broadcast: the address that signed it has spent
+function noteBroadcast(tx){
+    var source = FW.SIGNED_BY[tx];
+    if(!source)
+        return;
+    delete FW.SIGNED_BY[tx];
+    noteKeyExposure(source, 'spent');
+}
+
+// The mark shown beside an address whose public key is visible ('' for none)
+function keyExposureMark(address){
+    var why = KeyExposure.reason(FW.KEY_EXPOSURE, address);
+    if(!why)
+        return '';
+    return '<div class="address-list-exposed" title="' + escapeHtml(KeyExposure.explain(why)) + '"><i class="fa fa-fw fa-eye"></i> Public key exposed</div>';
+}
+
 // Convert an Esplora address response into its total balance in satoshis
 function getEsploraBalance(o){
     if(!o || !o.chain_stats || !o.mempool_stats)
@@ -1757,6 +1919,8 @@ function getBTCBalance(address, source, callback){
         $.getJSON('https://api.blockcypher.com/v1/btc/main/addrs/' + addr + '/balance', function( o ){
             if(typeof o.balance === 'number')
                 bal = o.balance + o.unconfirmed_balance;
+            if(KeyExposure.spentInBlockcypher(o))
+                noteKeyExposure(addr, 'spent');
         }).always(function(){
             callback(bal);
         });
@@ -1765,6 +1929,8 @@ function getBTCBalance(address, source, callback){
         var url = (FW.WALLET_NETWORK==2) ? 'https://blockstream.info/testnet4/api' : 'https://blockstream.info/api';
         $.getJSON(url + '/address/' + addr, function( o ){
             bal = getEsploraBalance(o);
+            if(KeyExposure.spentInEsplora(o))
+                noteKeyExposure(addr, 'spent');
         }).always(function(){
             callback(bal);
         });
@@ -2232,13 +2398,9 @@ function getPublicKey(network, address){
 function getPrivateKey(network, address, prepend=false){
     var prependStr = 'p2wpkh:',
         priv   = false;
-    // Under the shell the key is on loan from it (see withAddressKey)
-    if(WalletHost.active){
-        priv = WalletHost.key(address);
-        if(priv && prepend && isBech32(address) && !FWTaproot.isTaprootAddress(address))
-            priv = prependStr + priv;
-        return priv;
-    }
+    // Under the shell no private key is in the page
+    if(WalletHost.active)
+        return false;
     var wallet = getWallet(),
         net    = (network=='testnet') ? 'testnet' : 'livenet';
     // Check any we have a match in imported addresses
@@ -2898,6 +3060,7 @@ function updateAddressList(){
                 html += '    <div class="address-list-info">';
                 html += '        <div class="address-list-label">' + label + '</div>';
                 html += '        <div class="address-list-address">' + address + '</div>';
+                html += '        ' + keyExposureMark(item.address);
                 html += '        <div class="address-list-amount"><div class="fw-icon-20 fw-icon-btc pull-left margin-right-5"></div> ' + numeral(btc_amt).format(fmt) + '</div>';
                 html += '        <div class="address-list-amount"><div class="fw-icon-20 fw-icon-xcp pull-left margin-right-5"></div> ' + numeral(xcp_amt).format(fmt) + '</div>';
                 html += '    </div>';
@@ -3080,7 +3243,7 @@ function cpSend(network, source, destination, memo, memo_is_hex, currency, amoun
                         }
                     });
                 } else {
-                    updateTransactionStatus('error', 'Error signing transaction!');
+                    updateTransactionStatus('error', signErrorText());
                     cbError(o,'Error while trying to sign send transaction', cb);
                 }
             });
@@ -3229,7 +3392,7 @@ function cpIssuance(network, source, asset, quantity, divisible, description, de
                         }
                     });
                 } else {
-                    updateTransactionStatus('error', 'Error signing transaction!');
+                    updateTransactionStatus('error', signErrorText());
                     cbError(o, 'Error while trying to sign issuance transaction',cb);
                 }
             });
@@ -3265,7 +3428,7 @@ function cpMint(network, source, asset, quantity, fee, callback){
                         }
                     });
                 } else {
-                    updateTransactionStatus('error', 'Error signing transaction!');
+                    updateTransactionStatus('error', signErrorText());
                     cbError(o,'Error while trying to sign send transaction', cb);
                 }
             });
@@ -3306,7 +3469,7 @@ function cpBroadcast(network, source, text, value, feed_fee, timestamp, fee, cal
                         }
                     });
                 } else {
-                    updateTransactionStatus('error', 'Error signing transaction!');
+                    updateTransactionStatus('error', signErrorText());
                     cbError(o, 'Error while trying to sign broadcast transaction',cb);
                 }
             });
@@ -3342,7 +3505,7 @@ function cpDividend(network, source, asset, dividend_asset, quantity_per_unit, f
                         }
                     });
                 } else {
-                    updateTransactionStatus('error', 'Error signing transaction!');
+                    updateTransactionStatus('error', signErrorText());
                     cbError(o, 'Error while trying to sign dividend transaction',cb);
                 }
             });
@@ -3378,7 +3541,7 @@ function cpCancel(network, source, tx_hash, fee, callback){
                         }
                     });
                 } else {
-                    updateTransactionStatus('error', 'Error signing transaction!');
+                    updateTransactionStatus('error', signErrorText());
                     cbError(o, 'Error while trying to sign cancel transaction',cb);
                 }
             });
@@ -3415,8 +3578,8 @@ function cpBtcpay(network, source, order_match_id, fee, callback){
                         }
                     });
                 } else {
-                    updateTransactionStatus('error', 'Error signing transaction!');
-                    cbError(o, 'Error while trying to sign btcpay transaction',cb);
+                    updateTransactionStatus('error', signErrorText());
+                    cbError(o, signErrorText(), cb);
                 }
             });
         } else {
@@ -3451,7 +3614,7 @@ function cpOrder(network, source, get_asset, give_asset, get_quantity, give_quan
                         }
                     });
                 } else {
-                    updateTransactionStatus('error', 'Error signing transaction!');
+                    updateTransactionStatus('error', signErrorText());
                     cbError(o, 'Error while trying to sign order transaction',cb);
                 }
             });
@@ -3487,7 +3650,7 @@ function cpBurn(network, source, quantity, fee, callback){
                         }
                     });
                 } else {
-                    updateTransactionStatus('error', 'Error signing transaction!');
+                    updateTransactionStatus('error', signErrorText());
                     cbError(o, 'Error while trying to sign burn transaction',cb);
                 }
             });
@@ -3523,7 +3686,7 @@ function cpDestroy(network, source, asset, quantity, memo, fee, callback){
                         }
                     });
                 } else {
-                    updateTransactionStatus('error', 'Error signing transaction!');
+                    updateTransactionStatus('error', signErrorText());
                     cbError(o, 'Error while trying to sign destroy transaction',cb);
                 }
             });
@@ -3559,7 +3722,7 @@ function cpSweep(network, source, destination, flags, memo, fee, callback){
                         }
                     });
                 } else {
-                    updateTransactionStatus('error', 'Error signing transaction!');
+                    updateTransactionStatus('error', signErrorText());
                     cbError(o, 'Error while trying to sign sweep transaction',cb);
                 }
             });
@@ -3596,7 +3759,7 @@ function cpDispenser(network, source, destination, asset, escrow_amount, give_am
                         }
                     });
                 } else {
-                    updateTransactionStatus('error', 'Error signing transaction!');
+                    updateTransactionStatus('error', signErrorText());
                     cbError(o, 'Error while trying to sign dispenser transaction',cb);
                 }
             });
@@ -3632,7 +3795,7 @@ function cpDispense(network, source, destination, memo, memo_is_hex, currency, a
                         }
                     });
                 } else {
-                    updateTransactionStatus('error', 'Error signing transaction!');
+                    updateTransactionStatus('error', signErrorText());
                     cbError(o,'Error while trying to sign dispense transaction', cb);
                 }
             });
@@ -3694,6 +3857,7 @@ function cpRequest(network, data, callback){
         },
         complete: function(res, status){
             if(status=='success'){
+                noteComposed(data, res.responseJSON);
                 if(typeof callback === 'function')
                     callback(res.responseJSON);
             } else if(status=='error'){
@@ -4130,19 +4294,31 @@ function isMultiSendSupported(address){
 
 // Handle signing a transaction based on what type of address it is
 function signTransaction(network, source, destination, unsignedTx, callback){
-    if(isHardwareWallet(source)){
+    FW.SIGN_ERROR = '';
+    var signedFor = callback;
+    callback = function(signedTx){
+        if(typeof signedTx === 'string')
+            FW.SIGNED_BY[signedTx] = source;
+        if(typeof signedFor === 'function')
+            signedFor(signedTx);
+    };
+    if(isHardwareWallet(source) || !WalletHost.active){
         signTransactionNow(network, source, destination, unsignedTx, callback);
         return;
     }
-    withAddressKey((network=='testnet') ? 'testnet' : 'mainnet', source, function(){
-        signTransactionNow(network, source, destination, unsignedTx, callback);
+    // The shell holds the key: it reads the transaction, asks, and signs
+    hostSignTransaction(network, source, unsignedTx).then(function(made){
+        callback(made.transaction);
+    }, function(e){
+        console.log('error =', e);
+        noteSignError(e);
+        callback(false);
     });
 }
 
-// signTransaction, where the key of the source address can be read
+// signTransaction, where the page signs or hands over: a hardware wallet
+// address, or a key read from the page's own session
 function signTransactionNow(network, source, destination, unsignedTx, callback){
-    // Check if this transaction should include a donation
-    unsignedTx = checkDonate(network, source, destination, unsignedTx);
     if(isHardwareWallet(source)){
         signHardwareWalletTransaction(network, source, unsignedTx);
     } else {
@@ -4158,10 +4334,12 @@ function signTransactionNow(network, source, destination, unsignedTx, callback){
             destination = [destination];
         // Callback to processes response from signRawTransaction()
         var cb = function(e, signedTx){
-            if(e)
+            if(e){
                 console.log('error =',e);
+                noteSignError(e);
+            }
             if(callback)
-                callback(signedTx);
+                callback(e ? false : signedTx);
         }
         // Handle signing Taproot (P2TR) sources on the separate bitcoinjs6 path
         if(FWTaproot.isTaprootAddress(source)){
@@ -4175,14 +4353,14 @@ function signTransactionNow(network, source, destination, unsignedTx, callback){
         // Handle signing bech32 addresses
         if(hasAnyBech32){
             // Use bitcoinjs implementation
-            var tx      = bitcoinjs.Transaction.fromHex(unsignedTx),
-                netName = (net=='testnet') ? 'testnet' : 'bitcoin', // bitcoinjs
+            var netName = (net=='testnet') ? 'testnet' : 'bitcoin', // bitcoinjs
                 network = bitcoinjs.networks[netName],
-                txb     = new bitcoinjs.TransactionBuilder(network),
                 keypair = bitcoinjs.ECPair.fromWIF(cwKey.getWIF(), network);
-            // Callback to modify transaction after we get a list of UTXOs back
-            var utxoCb = function(data){
-                var utxoMap = {};
+            // Build the signed transaction from a list of UTXOs, with keypair signing each input
+            var build = function(data, keypair){
+                var tx      = bitcoinjs.Transaction.fromHex(unsignedTx),
+                    txb     = new bitcoinjs.TransactionBuilder(network),
+                    utxoMap = {};
                 data.forEach(utxo => {
                     utxoMap[utxo.txid] = utxo;
                 });
@@ -4204,8 +4382,6 @@ function signTransactionNow(network, source, destination, unsignedTx, callback){
                     var txout = tx.outs[i];
                     txb.addOutput(txout.script, txout.value);
                 }
-                // var signedHex = txb.build().toHex();
-                // console.log('signedHex before=',signedHex);                
                 // Loop through the inputs and sign
                 for (var i=0; i < tx.ins.length; i++) {
                     var txhash = tx.ins[i].hash.toString('hex');
@@ -4223,10 +4399,14 @@ function signTransactionNow(network, source, destination, unsignedTx, callback){
                         // return;
                     }
                 }
+                return txb.build().toHex();
+            }
+            // Callback to sign the transaction after we get a list of UTXOs back
+            var utxoCb = function(data){
                 var signedHex = false,
                     error     = false;
                 try {
-                    signedHex = txb.build().toHex();
+                    signedHex = build(data, keypair);
                 } catch(e){
                     error = e;
                 }
@@ -4244,11 +4424,19 @@ function signTransactionNow(network, source, destination, unsignedTx, callback){
                 inputsTxHashes.push(nextInput.hash.reverse().toString("hex"));
             }
             let txLeftForInfo = inputsTxHashes.length;
+            let missingInfo   = false;
             // For every prev_tx in every input, get the script and copy it to the unsigned tx
             // Note: This is necessary now since after 10.9.XX releases, the transaction handed back uses version 2 instead of 1
             //       Version 2 should only be used in the case of time locks, which they prolly need for atomic swaps, and so decided to force all txs to version 2 rather than just those using time locks
             //       This is also necessary because Adam and cp 2.0 core devs determined they feel passing `script_pubkey` as has been done for 10+ years is now considered a "bug"
             let fixInputsTxs = function(txInfo){
+                if(missingInfo)
+                    return;
+                if(!txInfo || !txInfo.hex){
+                    missingInfo = true;
+                    cb(new Error('Could not load a transaction this one spends from'), false);
+                    return;
+                }
                 var txInput = bitcoinjs.Transaction.fromHex(txInfo.hex);
                 var txInputId = txInput.getId();
                 for(let nextInputIndex in tx.ins){
@@ -4276,10 +4464,71 @@ function signTransactionNow(network, source, destination, unsignedTx, callback){
     }
 }
 
+// Sign the reveal of a Taproot envelope (see FWTaproot.signEnvelopeReveal) with
+// the key of the source address: callback(error, reveal)
+function signTaprootEnvelopeReveal(net, source, env, callback){
+    var reveal = false,
+        error  = false;
+    try {
+        reveal = FWTaproot.signEnvelopeReveal(env, new CWPrivateKey(getPrivateKey(net, source)).getWIF(), net);
+    } catch(e){
+        error = e;
+    }
+    callback(error, reveal);
+}
+
+// Sign both transactions of a Taproot envelope from a compose result r:
+// callback(signedCommit, reveal), or callback(false). Under the shell the two
+// are one request, so that the shell can check that the reveal spends the
+// commit and returns its change to the source.
+function signTaprootEnvelope(network, source, r, callback){
+    var net = (network=='testnet') ? 'testnet' : 'mainnet';
+    if(WalletHost.active){
+        FW.SIGN_ERROR = '';
+        hostSignTransaction(network, source, r.rawtransaction, { script: r.envelope_script, reveal: r.reveal_rawtransaction }).then(function(made){
+            return {
+                commit: made.transaction,
+                reveal: { hex: made.reveal, txid: bitcoinjs6.Transaction.fromHex(made.reveal).getId(), commitTxid: bitcoinjs6.Transaction.fromHex(made.transaction).getId() }
+            };
+        }).then(function(signed){
+            FW.SIGNED_BY[signed.commit] = source;
+            callback(signed.commit, signed.reveal);
+        }, function(e){
+            console.log('error =', e);
+            noteSignError(e);
+            callback(false);
+        });
+        return;
+    }
+    signTransaction(network, source, source, r.rawtransaction, function(signedCommit){
+        if(!signedCommit){
+            callback(false);
+            return;
+        }
+        signTaprootEnvelopeReveal(net, source, {
+            revealHex:      r.reveal_rawtransaction,
+            commitHex:      signedCommit,
+            envelopeScript: r.envelope_script,
+            controlBlock:   r.reveal_control_block,
+            revealPubkey:   r.reveal_pubkey,
+            lockScript:     r.reveal_lock_scripts[0],
+            value:          r.reveal_inputs_values[0]
+        }, function(e, reveal){
+            if(e || !reveal){
+                console.log('error =', e);
+                noteSignError(e);
+                callback(false);
+                return;
+            }
+            callback(signedCommit, reveal);
+        });
+    });
+}
+
 // Handle signing a transaction that spends Taproot (P2TR) inputs
 // The composed version, locktime, sequences and outputs are kept; BIP341 needs every input's script and amount,
 // so every parent transaction is fetched through the v2 API (getTx) and checked against its txid
-function signTaprootTransaction(network, unsignedTx, wif, callback){
+function signTaprootTransaction(network, unsignedTx, key, callback){
     var cb      = (typeof callback === 'function') ? callback : function(){},
         parents = {},
         txids   = false;
@@ -4302,8 +4551,7 @@ function signTaprootTransaction(network, unsignedTx, wif, callback){
             if(left==0){
                 var signed = false;
                 try {
-                    var prevouts = FWTaproot.prevoutsFromParents(unsignedTx, parents);
-                    signed = FWTaproot.signTransaction(unsignedTx, prevouts, wif, network).hex;
+                    signed = FWTaproot.signTransaction(unsignedTx, FWTaproot.prevoutsFromParents(unsignedTx, parents), key, network).hex;
                 } catch(e){
                     cb(e, false);
                     return;
@@ -4356,29 +4604,10 @@ function cpTaprootEnvelope(network, source, o, callback){
         r   = o.result,
         net = (network=='testnet') ? 'testnet' : 'mainnet';
     updateTransactionStatus('pending', 'Signing counterparty transaction...');
-    signTransaction(network, source, source, r.rawtransaction, function(signedCommit){
-        if(!signedCommit){
-            updateTransactionStatus('error', 'Error signing transaction!');
-            cbError(false, 'Error signing transaction!', cb);
-            return;
-        }
-        withAddressKey(net, source, function(){
-        var reveal = false;
-        try {
-            var wif = new CWPrivateKey(getPrivateKey(net, source)).getWIF();
-            reveal = FWTaproot.signEnvelopeReveal({
-                revealHex:      r.reveal_rawtransaction,
-                commitHex:      signedCommit,
-                envelopeScript: r.envelope_script,
-                controlBlock:   r.reveal_control_block,
-                revealPubkey:   r.reveal_pubkey,
-                lockScript:     r.reveal_lock_scripts[0],
-                value:          r.reveal_inputs_values[0]
-            }, wif, net);
-        } catch(e){
-            console.log('error =', e);
-            updateTransactionStatus('error', 'Error signing transaction!');
-            cbError(false, 'Error signing transaction!', cb);
+    signTaprootEnvelope(network, source, r, function(signedCommit, reveal){
+        if(!signedCommit || !reveal){
+            updateTransactionStatus('error', signErrorText());
+            cbError(false, signErrorText(), cb);
             return;
         }
         // Keep the signed reveal before the commit goes out, so it can be sent again if its broadcast fails
@@ -4400,16 +4629,15 @@ function cpTaprootEnvelope(network, source, o, callback){
                 } else {
                     // The signed reveal stays saved; retryTaprootReveals() keeps sending it
                     console.log('Taproot envelope reveal not accepted yet', reveal.txid, 'commit', commitTxid, error);
-                    var pendingMsg = 'Your transaction is still being confirmed by the network. FreeWallet will finish it automatically, so please do not send it again.';
+                    var pendingMsg = 'Your transaction is still being confirmed by the network. Frogwallet will finish it automatically, so please do not send it again.';
                     updateTransactionStatus('pending', pendingMsg);
-                    dialogMessage('FreeWallet', pendingMsg, false, true, function(){
+                    dialogMessage('Frogwallet', pendingMsg, false, true, function(){
                         updateTransactionStatus('clear');
                     });
                     if(cb)
                         cb();
                 }
             });
-        });
         });
     });
 }
@@ -4494,31 +4722,41 @@ setInterval(retryTaprootReveals, 180000);
 
 // Handle signing a transaction based on what type of address it is
 function signP2SHTransaction(network, source, destination, unsignedTx, callback){
-    withAddressKey((network=='testnet') ? 'testnet' : 'mainnet', source, function(){
-        signP2SHTransactionNow(network, source, destination, unsignedTx, callback);
-    });
+    FW.SIGN_ERROR = '';
+    // The shell does not sign this encoding: its second transaction spends a
+    // script the shell has no way to tie to the signing key
+    if(WalletHost.active){
+        noteSignError('p2sh-data');
+        if(typeof callback === 'function')
+            callback(false);
+        return;
+    }
+    signP2SHTransactionNow(network, source, destination, unsignedTx, callback);
 }
 
-// signP2SHTransaction, where the key of the source address can be read
+// signP2SHTransaction, with the key read from the page's own session
 function signP2SHTransactionNow(network, source, destination, unsignedTx, callback){
     var net        = (network=='testnet') ? 'testnet' : 'mainnet', 
         netName    = (network=='testnet') ? 'testnet' : 'bitcoin', // bitcoinjs-lib
         network    = bitcoinjs.networks[netName],
         callback   = (typeof callback === 'function') ? callback : false,
-        privKey    = getPrivateKey(net, source),
-        cwKey      = new CWPrivateKey(privKey),
-        keyPair    = bitcoinjs.ECPair.fromWIF(cwKey.getWIF(), network),
+        keyPair    = bitcoinjs.ECPair.fromWIF(new CWPrivateKey(getPrivateKey(net, source)).getWIF(), network),
         dataTx     = bitcoinjs.Transaction.fromHex(unsignedTx), // The unsigned second part of the 2 part P2SH transactions
         sigType    = bitcoinjs.Transaction.SIGHASH_ALL;         // This shouldn't be changed unless you REALLY know what you're doing
-    // Loop through all inputs and sign
-    for (let i=0; i < dataTx.ins.length; i++) {
-        var sigHash    = dataTx.hashForSignature(i, bitcoinjs.script.decompile(dataTx.ins[i].script)[0], sigType),
-            sig        = keyPair.sign(sigHash),
-            encodedSig = bitcoinjs.script.signature.encode(sig, sigType),
-            compiled   = bitcoinjs.script.compile([encodedSig]);
-        dataTx.ins[i].script = buffer.Buffer.concat([compiled, dataTx.ins[i].script]);
-    }
-    var signedHex = dataTx.toHex();
+    // The digest of every input (an input's digest does not take in the other inputs' scripts)
+    var sigHashes = dataTx.ins.map(function(input, i){
+        return dataTx.hashForSignature(i, bitcoinjs.script.decompile(input.script)[0], sigType);
+    });
+    // Put a signature in front of each input's script
+    var finish = function(signatures){
+        signatures.forEach(function(sig, i){
+            var encodedSig = bitcoinjs.script.signature.encode(sig, sigType),
+                compiled   = bitcoinjs.script.compile([encodedSig]);
+            dataTx.ins[i].script = buffer.Buffer.concat([compiled, dataTx.ins[i].script]);
+        });
+        return dataTx.toHex();
+    };
+    var signedHex = finish(sigHashes.map(function(sigHash){ return keyPair.sign(sigHash); }));
     if(callback)
         callback(signedHex);
 }
@@ -4574,6 +4812,38 @@ function signMessage(network, source, message){
     return sig;
 }
 
+// signMessage for a caller that can wait: done(signature), or done(false, why)
+// where why is 'unknown-address' when the wallet has no key for the address
+function signMessageThen(network, source, message, done){
+    var net = (network=='testnet') ? 'testnet' : 'mainnet',
+        tell = done;
+    done = function(sig, why){
+        if(sig)
+            noteKeyExposure(source, 'signed');
+        tell(sig, why);
+    };
+    if(!WalletHost.active){
+        var sig = false;
+        if(!getPrivateKey(net, source)){
+            done(false, 'unknown-address');
+            return;
+        }
+        try {
+            sig = signMessage(network, source, message);
+        } catch(e){
+            console.log('error=',e);
+        }
+        done(sig);
+        return;
+    }
+    WalletHost.signMessage(net=='testnet', addressIndex(source), source, message).then(function(sig){
+        done(sig);
+    }, function(e){
+        console.log('error=',e);
+        done(false, e);
+    });
+}
+
 // Broadcast a given transaction
 function broadcastTransaction(network, tx, callback){
     // Prevent broadcasting any other transaction for 5 seconds
@@ -4602,6 +4872,7 @@ function broadcastTransaction(network, tx, callback){
             // Handle successful broadcast
             if(o && o.responseJSON && o.responseJSON.tx_hash){
                 var txid = o.responseJSON.tx_hash;
+                noteBroadcast(tx);
                 if(callback)
                     callback(txid);
                 if(txid)
@@ -4621,6 +4892,7 @@ function broadcastTransaction(network, tx, callback){
                         var txid = (testnet && o && /^[0-9a-f]{64}$/i.test(o.responseText || '')) ? o.responseText :
                                    (o && o.responseJSON && o.responseJSON.tx && o.responseJSON.tx.hash);
                         if(txid){
+                            noteBroadcast(tx);
                             if(callback)
                                 callback(txid);
                             if(txid)
@@ -4713,7 +4985,7 @@ function dialogComingSoon(){
 function dialogAbout(){
     BootstrapDialog.show({
         type: 'type-default',
-        title: '<i class="fa fa-lg fa-fw fa-info-circle"></i> About FreeWallet',
+        title: '<i class="fa fa-lg fa-fw fa-info-circle"></i> About Frogwallet',
         id: 'dialog-about',
         closeByBackdrop: false,
         message: $('<div></div>').load('html/about.html')
@@ -4784,23 +5056,78 @@ function dialogViewPrivateKey(address){
         dialogMessage('Wallet Locked!', 'You will need to unlock your wallet before you can view the private key', true);
         return;
     }
-    withAddressKey((FW.WALLET_NETWORK==2) ? 'testnet' : 'mainnet', address, function(){
-        showPrivateKey(address);
+    var net = (FW.WALLET_NETWORK==2) ? 'testnet' : 'mainnet';
+    if(!WalletHost.active){
+        showPrivateKey(address, getPrivateKey(net, address, true));
+        return;
+    }
+    // The shell gives the key for the wallet password, typed for this view
+    dialogSecretPassword('the private key of ' + address, function(pass){
+        return WalletHost.revealKey(pass, net=='testnet', addressIndex(address), address);
+    }, function(wif){
+        var segwit = isBech32(address) && !FWTaproot.isTaprootAddress(address);
+        showPrivateKey(address, (segwit ? 'p2wpkh:' : '') + wif);
     });
 }
 
-// The private key dialog itself. The key is read while this runs.
-function showPrivateKey(address){
+// Ask for the wallet password before a secret is shown. reveal(password)
+// returns a promise for the secret; show runs with it once the password was right.
+function dialogSecretPassword( what, reveal, show ){
+    var refusals = {
+        'wrong-password': 'Invalid password',
+        'locked': 'Your wallet is locked.',
+        'unknown-address': 'This wallet has no key for that address.'
+    };
+    BootstrapDialog.show({
+        type: 'type-default',
+        title: '<i class="fa fa-lg fa-fw fa-lock"></i> Enter wallet password',
+        cssClass: 'btc-wallet-password',
+        closeByBackdrop: false,
+        message: function(dialog){
+            var msg = $('<div></div>');
+            msg.append('<input name="wallet_password" type="text" class="form-control"  placeholder="Enter Password" autocomplete="off" style="-webkit-text-security: disc;"/>');
+            msg.append($('<p class="justify no-bottom-margin" style="margin-top: 10px;"></p>').text('Enter your wallet password to view ' + what + '.'));
+            return msg;
+        },
+        onshown: function(dialog){
+            dialog.getModalBody().find('[name="wallet_password"]').focus();
+        },
+        buttons:[{
+            label: 'Cancel',
+            icon: 'fa fa-lg fa-fw fa-thumbs-down',
+            cssClass: 'btn-danger',
+            action: function(dialog){
+                dialog.close();
+            }
+        },{
+            label: 'Ok',
+            icon: 'fa fa-lg fa-fw fa-thumbs-up',
+            cssClass: 'btn-success',
+            hotkey: 13,
+            action: function(dialog){
+                var pass = dialog.getModalBody().find('[name="wallet_password"]').val();
+                WalletHost.once(function(){
+                    return reveal(pass).then(function(secret){
+                        dialog.close();
+                        show(secret);
+                    }, function(reason){
+                        dialogMessage(null, refusals[reason] || 'The wallet could not show it (' + reason + ').', true);
+                    });
+                });
+            }
+        }]
+    });
+}
+
+// The private key dialog itself
+function showPrivateKey(address, key){
     BootstrapDialog.show({
         type: 'type-default',
         cssClass: 'dialog-view-privkey',
         closeByBackdrop: false,
         title: '<i class="fa fa-lg fa-fw fa-user-secret"></i> Private Key for ' + address,
         message: function(dialog){
-            var msg  = $('<div class=""></div>'),
-                net  = (FW.WALLET_NETWORK==2) ? 'testnet' : 'mainnet';
-                addr = (address) ? address : FW.WALLET_ADDRESS,
-                key  = getPrivateKey(net, addr, true);
+            var msg  = $('<div class=""></div>');
             msg.append('<div style="margin-top:10px" class="btc-wallet-blackbox">' + key + '</div>');
             msg.append('<div class="alert alert-danger fade in center bold">' +
                             '<h3>Write this private key down and keep it safe!</h3>' +
@@ -5125,11 +5452,20 @@ function dialogPassphrase(){
     // The seed is shown in cleartext: gated here as well as at the caller.
     if(dialogCheckLocked('view your wallet passphrase'))
         return;
-    withWalletSeed(showWalletPassphrase);
+    if(!WalletHost.active){
+        showWalletPassphrase(getWalletPassphrase());
+        return;
+    }
+    // The shell gives the seed for the wallet password, typed for this view
+    dialogSecretPassword('your wallet passphrase', function(pass){
+        return WalletHost.revealSeed(pass);
+    }, function(seed){
+        showWalletPassphrase(getWalletPassphrase(seed));
+    });
 }
 
-// The passphrase dialog itself. The passphrase is read while this runs.
-function showWalletPassphrase(){
+// The passphrase dialog itself
+function showWalletPassphrase(passphrase){
     BootstrapDialog.show({
         type: 'type-default',
         cssClass: 'dialog-view-passphrase',
@@ -5138,7 +5474,7 @@ function showWalletPassphrase(){
         message: function(dialog){
             var msg = $('<div></div>');
             msg.append('<p>Your twelve-word wallet passphrase is shown in the black box below.</p>');
-            msg.append('<div class="btc-wallet-passphrase">' + getWalletPassphrase() + '</div>');
+            msg.append('<div class="btc-wallet-passphrase">' + passphrase + '</div>');
             msg.append('<div class="alert alert-danger fade in center bold">' +
                             '<h3>Write your passphrase down and keep it safe!</h3>' +
                             '<ul>' +
@@ -5209,7 +5545,7 @@ function dialogUpdateAvailable(version){
         title: '<i class="fa fa-lg fa-fw fa-upload"></i> New version available!',
         message: function(dialog){
             var msg = $('<div class="center"></div>');
-            msg.append('<p>A new version of FreeWallet (' + version + ') is now available for download!</p>');
+            msg.append('<p>A new version of Frogwallet (' + version + ') is now available for download!</p>');
             return msg;
         },
         buttons:[{
@@ -5633,7 +5969,7 @@ function dialogLogout(){
         title: '<i class="fa fa-lg fa-fw fa-power-off"></i> Logout?',
         message: function(dialog){
             var msg = $('<div class="center"></div>');
-            msg.append('<p>Are you sure you want to logout of Freewallet?</p>');
+            msg.append('<p>Are you sure you want to logout of Frogwallet?</p>');
             msg.append('<p>This action will remove all of your wallet information from this device.');
             msg.append('<p><div class="alert alert-danger fade in center bold">Please make sure your 12-word passphrase is written down before you logout!</p>');
             msg.append('<div class="checkbox" id="dialog-logout-confirm"><label><input type="checkbox" id="dialog-logout-confirm-checkbox"> I have <u>written down</u> or otherwise <u>securely stored</u> my passphrase before logging out.</label></div>');
@@ -5677,7 +6013,15 @@ function dialogEnableBtcpay(){
         message: function(dialog){
             var msg = $('<div></div>');
             msg.append('<input name="wallet_password" type="text" class="form-control"  placeholder="Enter Password" autocomplete="off" style="-webkit-text-security: disc;"/>');
-            msg.append('<p class="justify" style="margin-top: 10px;">While Auto-BTCpay is enabled, a copy of your wallet seed and any imported private keys is kept in this window\'s session memory so that matched orders can be paid while the wallet is locked. Locking the wallet does not remove that copy; disabling Auto-BTCpay, logging out, or closing the app does.</p>');
+            if(WalletHost.active){
+                msg.append('<div class="row" style="margin-top: 10px;">' +
+                           '<div class="col-xs-6"><label>Most for one payment (BTC)</label><input name="btcpay_limit_payment" type="text" class="form-control" value="0.01" autocomplete="off"/></div>' +
+                           '<div class="col-xs-6"><label>Most in 24 hours (BTC)</label><input name="btcpay_limit_day" type="text" class="form-control" value="0.05" autocomplete="off"/></div>' +
+                           '</div>');
+                msg.append('<p class="justify" style="margin-top: 10px;">While Auto-BTCpay is enabled, Frogwallet keeps this wallet\'s keys in memory after a lock so that matched orders can be paid. While the wallet is locked it signs only BTC payments for order matches, and only inside these two limits (payment plus fee); a payment over a limit waits for you to pay it by hand. Disabling Auto-BTCpay or closing the app removes the keys from memory.</p>');
+            } else {
+                msg.append('<p class="justify" style="margin-top: 10px;">While Auto-BTCpay is enabled, a copy of your wallet seed and any imported private keys is kept in this window\'s session memory so that matched orders can be paid while the wallet is locked. Locking the wallet does not remove that copy; disabling Auto-BTCpay, logging out, or closing the app does.</p>');
+            }
             return msg;
         },
         onshown: function(dialog){
@@ -5715,9 +6059,23 @@ function dialogEnableBtcpay(){
                     dialogMessage('<i class="fa fa-lg fa-fw fa-unlock"></i> Auto-BTCpay Enabled', 'Auto-BTCpay is now enabled and any order matches for BTC will be automatically paid');
                 };
                 if(WalletHost.active){
+                    var perPayment = btcFieldSatoshis($('[name="btcpay_limit_payment"]').val()),
+                        perDay     = btcFieldSatoshis($('[name="btcpay_limit_day"]').val());
+                    if(!perPayment || !perDay || perPayment > perDay){
+                        dialogMessage(null, 'Enter both limits as amounts of BTC. The limit for one payment cannot be more than the limit for 24 hours.', true);
+                        return;
+                    }
                     WalletHost.once(function(){
                         return hostOpenWallet(pass).then(function(reason){
-                            finish(!reason ? false : (reason=='damaged' ? undecryptable : 'Invalid password'));
+                            if(reason){
+                                finish(reason=='damaged' ? undecryptable : 'Invalid password');
+                                return;
+                            }
+                            return WalletHost.setAutopay(true, pass, perPayment, perDay).then(function(){
+                                finish(false);
+                            }, function(){
+                                finish('Auto-BTCpay was not enabled: the limits could not be saved.');
+                            });
                         });
                     });
                     return;
@@ -5760,7 +6118,7 @@ function dialogWelcome(){
         cssClass: 'dialog-welcome',
         closable: false,
         closeByBackdrop: false,
-        title: '<i class="fa fa-lg fa-fw fa-info-circle"></i> Welcome to FreeWallet',
+        title: '<i class="fa fa-lg fa-fw fa-info-circle"></i> Welcome to Frogwallet',
         message: $('<div></div>').load('html/welcome.html'),
         buttons:[{
             label: 'Login to Existing Wallet',
@@ -6149,11 +6507,7 @@ function processURIData(data){
                     // Use given address or default to current address
                     var addr = (o.address) ? o.address : FW.WALLET_ADDRESS,
                         host = getUrlHostname(o.callback);
-                    withAddressKey(FW.WALLET_NETWORK, addr, function(){
-                    var key = getPrivateKey(FW.WALLET_NETWORK, addr);
-                    // Only proceed if we were able to get the key for the address
-                    if(key){
-                        var sig = signMessage(FW.WALLET_NETWORK, addr, o.message);
+                    signMessageThen(FW.WALLET_NETWORK, addr, o.message, function(sig, why){
                         if(sig){
                             o.address   = addr;
                             o.signature = sig;
@@ -6162,12 +6516,9 @@ function processURIData(data){
                             dialogConfirmCallback(true);
                         } else {
                             finishURIAction();
-                            dialogMessage('Error','Error while trying to sign message!', true);
+                            // Only a wallet that has the key for the address can sign
+                            dialogMessage('Error', (why=='unknown-address') ? 'Unable to sign message with given address!' : 'Error while trying to sign message!', true);
                         }
-                    } else {
-                        finishURIAction();
-                        dialogMessage('Error','Unable to sign message with given address!', true);
-                    }
                     });
                 } else {
                     // Show 'Send' tool and pass forward scanned 
@@ -6217,7 +6568,7 @@ function processURIData(data){
                     });
                 }
                 ls.setItem('walletAddresses', JSON.stringify(FW.WALLET_ADDRESSES));
-                dialogMessage('<i class="fa fa-lg fa-fw fa-info-circle"></i> Import Successful', 'The following addresses have been added to Freewallet: <br/>' + txt);
+                dialogMessage('<i class="fa fa-lg fa-fw fa-info-circle"></i> Import Successful', 'The following addresses have been added to Frogwallet: <br/>' + txt);
             }
         } else if(o.address){
             // Check if wallet is locked... if so, notify user that they have to unlock wallet
@@ -7179,24 +7530,6 @@ function getOracleInfo(address){
     return info;
 }
 
-// Function to handle creating/updating the donation list
-function updateDonationList(){
-    // The shell's content policy does not allow freewallet.io.
-    if(builtInServersOnly())
-        return;
-    $.getJSON('https://freewallet.io/json/donation-causes.json', function(o){
-        if(o && o.mainnet)
-            FW.DONATE = o;
-    });
-}
-
-// Function to handle getting a list of donation causes for a given network
-function getDonationList(network){
-    var network = (network) ? network : FW.WALLET_NETWORK,
-        net     = (network==2||network=='testnet') ? 'testnet' : 'mainnet';
-    return FW.DONATE[net];
-}
-
 // Function to remove html from string
 function stripHtml(html){
     // DOMParser builds an inert document: no image is fetched and no handler runs while the markup is parsed
@@ -7788,119 +8121,6 @@ function getAddressFromOutputScript(script){
     return address;
 }
 
-// Handle checking if we should donate on a transaction, if so, add the donation output
-// Remove this when counterparty-lib supports `custom_outputs` feature
-// https://github.com/CounterpartyXCP/counterparty-lib/issues/1214
-function checkDonate(network, source, destination, unsignedTx){
-    // console.log('checkDonate=',network, source, destination, unsignedTx);
-    var net    = (network=='testnet') ? 'testnet' : 'mainnet', 
-        donate = false,
-        change = false;
-    // Return untouched tx if the ADS system is temporarily disabled (fee calculation requests, etc)
-    if(FW.ADS_DISABLE)
-        return unsignedTx;
-    // Increase the donation tx counter
-    FW.DONATE_COUNT++;
-    // If the donation system is enabled, check if we should donate on this tx
-    if(FW.DONATE_STATUS!=0){
-        if(FW.DONATE_STATUS==1 ||
-          (FW.DONATE_STATUS==25 && FW.DONATE_COUNT==4) ||
-          (FW.DONATE_STATUS==50 && [1,3].indexOf(FW.DONATE_COUNT)!=-1) ||
-          (FW.DONATE_STATUS==75 && [1,2,3].indexOf(FW.DONATE_COUNT)!=-1))
-            donate = true;
-    }
-    // Reset donation tx counter
-    if(FW.DONATE_COUNT==4)
-       FW.DONATE_COUNT = 0;
-    // Save the current donation count
-    ls.setItem('donateCount',FW.DONATE_COUNT);
-    // If this is a tx the user wants to donate on, add the donation amount to FW.DONATE_TOTAL
-    if(donate){
-        FW.DONATE_TOTAL = parseInt(FW.DONATE_TOTAL) + parseInt(FW.DONATE_AMOUNT);
-        ls.setItem('donateTotal',FW.DONATE_TOTAL);
-    }
-    // Only trigger actual donation once donation total is over the trigger amount
-    if(FW.DONATE_TOTAL < FW.DONATE_TRIGGER)
-        donate = false;
-    // Handle updating the transaction to include a donation output
-    if(donate){
-        // Hardcode testnet donation address
-        var donate_address = (FW.WALLET_NETWORK==2) ? 'mvThcDEbeqog2aJ7JNj1FefUPaNdYYGqHt' : FW.DONATE_ADDRESS;
-        // Convert destination to array if not already
-        if(typeof(destination)==='string')
-            destination = [destination];
-        // Check if any of the addresses are bech32
-        var sourceIsBech32 = isBech32(source),
-            destIsBech32   = destination.reduce((p, x) => p || isBech32(x), false),
-            donateisBech32 = isBech32(FW.DONATE_ADDRESS),
-            hasAnyBech32   = sourceIsBech32 || destIsBech32 || donateisBech32;
-        // Handle updating transaction
-        if(hasAnyBech32){
-            // Handle Segwit/Bech32 transactions
-            var netName = (net=='testnet') ? 'testnet' : 'bitcoin',
-                tx      = bitcoinjs.Transaction.fromHex(unsignedTx);
-            // Find change output / value
-            tx.outs.forEach(function(output,idx){
-                // Find last output with matching source address (change output)
-                if(getAddressFromOutputScript(output.script)==source && idx==tx.outs.length-1){
-                    // Make sure we have enough change to cover the donation and return more than dust (546 sats)
-                    if(output.value > FW.DONATE_TOTAL && (output.value - FW.DONATE_TOTAL) >= 546)
-                        change = output.value;
-                }
-            });
-            // If we found a change address, add our donation output
-            if(change){
-                // Add our donation output
-                tx.addOutput(bitcoinjs.address.toOutputScript(donate_address), FW.DONATE_TOTAL);
-                // Rearrange the tx so the change output is last again
-                tx.outs.splice(tx.outs.length-2,0,tx.outs.pop());
-                // Reduce change amount by donation amount
-                tx.outs.forEach(function(output,idx){
-                    if(getAddressFromOutputScript(output.script)==source && idx==tx.outs.length-1)
-                        output.value = output.value - FW.DONATE_TOTAL;
-                });
-                // Convert the transaction back into a hex string
-                unsignedTx = tx.toHex();
-            }
-        } else {
-            // Handle Normal transactions
-            var netName = (network=='testnet') ? 'testnet' : 'livenet';
-            NETWORK = bc.Networks[netName];
-            var tx = bc.Transaction(unsignedTx);
-            // Find change output / value
-            tx.outputs.forEach(function(output,idx){
-                // Find last output with matching source address (change output)
-                if(CWBitcore.extractAddressFromTxOut(output)==source && idx==tx.outputs.length-1){
-                    // Make sure we have enough change to cover the donation and return more than dust (546 sats)
-                    if(output.satoshis > FW.DONATE_TOTAL && (output.satoshis - FW.DONATE_TOTAL) >= 546)
-                        change = output.satoshis;
-                }
-            });
-            // If we found a change address, add our donation output
-            if(change){
-                // Add our donation output
-                tx.to(donate_address, FW.DONATE_TOTAL);
-                // Rearrange the tx so the change output is last again
-                tx.outputs.splice(tx.outputs.length-2,0,tx.outputs.pop());
-                // Reduce change amount by donation amount
-                tx.outputs.forEach(function(output,idx){
-                    if(CWBitcore.extractAddressFromTxOut(output)==source && idx==tx.outputs.length-1)
-                        output.satoshis = output.satoshis - FW.DONATE_TOTAL;
-                });
-                // Convert the transaction back into a hex string
-                unsignedTx = tx.toString();
-                console.log('final donation tx=',unsignedTx);
-            }
-        }
-    }
-    // Handle resetting FW.DONATE_TOTAL to 0 now that a donation has been included in a transaction
-    if(donate && change){
-        FW.DONATE_TOTAL = 0;
-        ls.setItem('donateTotal',FW.DONATE_TOTAL);
-    }
-    return unsignedTx;
-}
-
 // Disable submission while transaction size inputs or estimates are pending
 function beginTransactionSizeUpdate(){
     var request = FW.TRANSACTION_SIZE_GUARD.next(),
@@ -7916,6 +8136,22 @@ function estimateHardwareTransactionSize(tx, additionalSize=0){
     return tx.virtualSize() + signatureAllowance + additionalSize;
 }
 
+// The size in virtual bytes a transaction from source has once every input
+// carries a signature of source's kind, with a public key of keyBytes bytes.
+// A signature is counted at its longest, so this is never under the real size.
+function estimateSignedSize(txHex, source, keyBytes){
+    var tx     = bitcoinjs.Transaction.fromHex(txHex),
+        weight = tx.byteLength() * 4,
+        inputs = tx.ins.length;
+    if(FWTaproot.isTaprootAddress(source))
+        weight += 2 + inputs * 66;
+    else if(isBech32(source))
+        weight += 2 + inputs * 108;
+    else
+        weight += inputs * (74 + keyBytes) * 4;
+    return Math.ceil(weight / 4);
+}
+
 // Function to handle generating transactions to determine actual tx size (used in fee estimation)
 function updateTransactionSize(additionalSize=0){
     var submit = $('#btn-submit'),
@@ -7928,19 +8164,17 @@ function updateTransactionSize(additionalSize=0){
                 source  = FW.WALLET_ADDRESS,
                 dest    = (FW.SEND_DESTINATIONS) ? FW.SEND_DESTINATIONS : source,
                 rawtx   = getRawTransaction(o);
-            // Set flag to disable ADS system for tx fee calculations
-            FW.ADS_DISABLE = true;
             var hardwareSource = isHardwareWallet(source),
-                finishEstimate = function(signedTx){
+                finishEstimate = function(signedTx, estimate){
                 if(!FW.TRANSACTION_SIZE_GUARD.isCurrent(request))
                     return;
                 var txHex = (signedTx) ? signedTx : rawtx;
                     tx    = bitcoinjs.Transaction.fromHex(txHex),
                     sz    = tx.virtualSize();
-                // Re-Enable the ADS system
-                FW.ADS_DISABLE = false;
                 if(hardwareSource)
                     sz = estimateHardwareTransactionSize(tx, additionalSize);
+                else if(estimate)
+                    sz = estimate;
                 else if(!signedTx)
                     sz = sz + 200;
                 // Add any additional tx size to the total size (MPMA Sends, etc)
@@ -7954,12 +8188,18 @@ function updateTransactionSize(additionalSize=0){
                 FW.IGNORE_SUBMIT = false;
                 submit.removeClass("disabled")
             };
+            // Under the shell a signature means a question to the person at
+            // the screen, so the size is worked out without one
+            var estimateFor = function(publicKey){
+                finishEstimate(false, estimateSignedSize(rawtx, source, (publicKey && publicKey.length==130) ? 65 : 33));
+            };
             if(hardwareSource)
                 finishEstimate();
+            else if(WalletHost.active)
+                WalletHost.publicKey(network=='testnet', addressIndex(source), source).then(estimateFor, function(){ estimateFor(false); });
             else
                 signTransaction(network, source, dest, rawtx, finishEstimate);
         } else {
-            FW.ADS_DISABLE = false;
             updateTransactionStatus('clear');
             // Enable submit button and set flag to ignore clicks
             FW.IGNORE_SUBMIT = false;

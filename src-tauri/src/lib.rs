@@ -1,4 +1,4 @@
-//! FreeWallet desktop shell.
+//! Frogwallet desktop shell.
 //!
 //! The wallet itself is the web app (index.html, html/, js/, css/, images/),
 //! staged into `web/` by `scripts/stage.mjs`. The page still calls the NW.js API
@@ -6,10 +6,16 @@
 //! `shim/fw-host.js` provides that surface on top of Tauri and is injected into
 //! the main frame before any page script runs.
 
-use tauri::{Url, WebviewUrl, WebviewWindowBuilder};
+use tauri::{Manager, Url, WebviewUrl, WebviewWindowBuilder};
 
 mod art_viewer;
 mod kdf;
+mod address;
+mod approve;
+mod autopay;
+mod counterparty;
+mod tx;
+mod sign;
 mod vault;
 mod wallet;
 #[cfg(feature = "test-hooks")]
@@ -46,23 +52,7 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .invoke_handler(tauri::generate_handler![
             kdf::derive_wallet_key,
-            wallet::vault_open,
-            wallet::vault_create,
-            wallet::vault_check_password,
-            wallet::vault_set_password,
-            wallet::vault_import_key,
-            wallet::vault_remove_key,
-            wallet::vault_lock,
-            wallet::vault_set_autopay,
-            wallet::vault_status,
-            wallet::vault_reveal_seed,
-            wallet::vault_reveal_key
-        ]);
-    #[cfg(feature = "test-hooks")]
-    let builder = builder
-        .plugin(test_hooks::dialog_stand_in())
-        .invoke_handler(tauri::generate_handler![
-            kdf::derive_wallet_key,
+            kdf::derive_wallet_key_argon2id,
             wallet::vault_open,
             wallet::vault_create,
             wallet::vault_check_password,
@@ -74,11 +64,39 @@ pub fn run() {
             wallet::vault_status,
             wallet::vault_reveal_seed,
             wallet::vault_reveal_key,
+            wallet::vault_public_key,
+            wallet::vault_autopay_limits,
+            wallet::vault_sign_transaction,
+            wallet::vault_sign_message
+        ]);
+    #[cfg(feature = "test-hooks")]
+    let builder = builder
+        .plugin(test_hooks::dialog_stand_in())
+        .invoke_handler(tauri::generate_handler![
+            kdf::derive_wallet_key,
+            kdf::derive_wallet_key_argon2id,
+            wallet::vault_open,
+            wallet::vault_create,
+            wallet::vault_check_password,
+            wallet::vault_set_password,
+            wallet::vault_import_key,
+            wallet::vault_remove_key,
+            wallet::vault_lock,
+            wallet::vault_set_autopay,
+            wallet::vault_status,
+            wallet::vault_reveal_seed,
+            wallet::vault_reveal_key,
+            wallet::vault_public_key,
+            wallet::vault_autopay_limits,
+            wallet::vault_sign_transaction,
+            wallet::vault_sign_message,
             test_hooks::test_report,
             test_hooks::test_snapshot
         ]);
     builder
         .setup(|app| {
+            // The Auto-BTCpay limits live in the app's data folder, where the page cannot write.
+            app.state::<wallet::Wallet>().keep_limits_in(app.path().app_data_dir()?.join("autopay.json"));
             // nw.App.manifest.version is read synchronously by the page, so the
             // version is handed to the shim before it runs.
             let boot = format!(
@@ -86,7 +104,7 @@ pub fn run() {
                 serde_json::to_string(&app.package_info().version.to_string())?
             );
             let window = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
-                .title("FreeWallet")
+                .title("Frogwallet")
                 .inner_size(1200.0, 768.0)
                 .min_inner_size(1024.0, 768.0)
                 .resizable(true)
@@ -98,7 +116,7 @@ pub fn run() {
             Ok(())
         })
         .run(tauri::generate_context!())
-        .expect("error while running FreeWallet");
+        .expect("error while running Frogwallet");
 }
 
 #[cfg(test)]

@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "FreeWallet",
+  "productName": "Frogwallet",
   "version": "3.0.0-alpha.1",
-  "identifier": "me.mdws.freewallet",
+  "identifier": "me.mdws.frogwallet",
   "build": {
     "frontendDist": "web"
   },
@@ -19,9 +19,16 @@
     "targets": ["app"],
     "category": "Finance",
     "copyright": "MIT",
-    "icon": ["../images/freewallet-icon-180.png", "../images/FreeWallet.icns"],
+    "icon": ["../images/frogwallet-icon.png", "../images/Frogwallet.icns"],
+    "shortDescription": "Wallet for Bitcoin and Counterparty",
+    "longDescription": "Frogwallet is a desktop wallet for Bitcoin and Counterparty. The Linux build is a beta.",
     "macOS": {
       "minimumSystemVersion": "11.0"
+    },
+    "linux": {
+      "deb": {
+        "depends": ["ca-certificates"]
+      }
     }
   },
   "plugins": {}

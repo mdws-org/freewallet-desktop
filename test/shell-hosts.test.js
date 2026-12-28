@@ -66,15 +66,11 @@ test('the bundled libraries make no network request', () => {
             assert.doesNotMatch(read('js', f), /XMLHttpRequest|\bfetch\(|WebSocket|\.(?:ajax|getJSON)\(/, f + ' can make a request');
 });
 
-test('a URL passed straight to a jQuery request is on an allowed host, apart from the donation list', () => {
+test('a URL passed straight to a jQuery request is on an allowed host', () => {
     const allowed = connectHosts();
     const hosts = [...app.matchAll(/\$\.(?:getJSON|ajax|get|post)\(\s*'https?:\/\/([^/':]+)/g)].map(m => m[1]);
-    assert.ok(hosts.length >= 5, 'request scan found too little');
-    for (const host of hosts)
-        if (host !== 'freewallet.io') assert.ok(allowed.has(host), host + ' is requested but not allowed');
-    // The one freewallet.io request is the donation list, which the next test shows is not made under the shell.
-    assert.equal(hosts.filter(h => h === 'freewallet.io').length, 1);
-    assert.match(appFunction('updateDonationList'), /\$\.getJSON\('https:\/\/freewallet\.io\//);
+    assert.ok(hosts.length >= 4, 'request scan found too little');
+    for (const host of hosts) assert.ok(allowed.has(host), host + ' is requested but not allowed');
 });
 
 test('the shell may reach the testnet broadcast host, the price oracle, the arweave gateway and the transaction decoder', () => {
@@ -82,25 +78,8 @@ test('the shell may reach the testnet broadcast host, the price oracle, the arwe
     for (const host of ['mempool.space', 'xcp.finance', 'arweave.net', 'tokenscan.io', 'testnet.tokenscan.io']) assert.ok(allowed.has(host), host);
 });
 
-test('the shell may not reach freewallet.io, and the app does not ask it to', () => {
+test('the shell may not reach freewallet.io', () => {
     assert.ok(!connectHosts().has('freewallet.io'));
-    const run = (shell) => {
-        const calls = [];
-        const context = { $: { getJSON: (url) => { calls.push(url); } }, builtInServersOnly: () => shell, FW: {} };
-        vm.runInNewContext(appFunction('updateDonationList'), context);
-        context.updateDonationList();
-        return calls;
-    };
-    assert.deepEqual(run(true), []);
-    assert.deepEqual(run(false), ['https://freewallet.io/json/donation-causes.json']);
-});
-
-test('Settings hides the donation section under the shell', () => {
-    const html = read('html', 'settings.html');
-    assert.match(html, /<fieldset id="donations">\s*<legend>Automatic Donation System<\/legend>/);
-    const start = html.indexOf('if(builtInServersOnly()){');
-    assert.notEqual(start, -1);
-    assert.match(html.slice(start, html.indexOf('}', start)), /\$\('#donations'\)\.hide\(\)/);
 });
 
 // The lines of a page's inline script that run only under the shell.
@@ -110,20 +89,3 @@ function shellOnlyBlock(html) {
     return html.slice(start, html.indexOf('}', start));
 }
 
-test('About hides its donation notice and Donate button under the shell', () => {
-    const html = read('html', 'about.html');
-    assert.match(html, /<div class="alert alert-info" id="about-donations">\s*FreeWallet includes an <i>optional<\/i> 'Automatic Donation System'/);
-    assert.match(html, /<div id="btn-donate" /);
-    const block = shellOnlyBlock(html);
-    assert.match(block, /#about-donations/);
-    assert.match(block, /#btn-donate/);
-    assert.match(block, /\.hide\(\)/);
-});
-
-test('Betting hides its bounty panel and Donate Now button under the shell', () => {
-    const html = read('html', 'betting', 'betting.html');
-    const panel = html.indexOf('id="bounty-info"');
-    assert.notEqual(panel, -1);
-    assert.ok(panel < html.indexOf('id="donate-now"'), 'the Donate Now button is inside the panel');
-    assert.match(shellOnlyBlock(html), /\$\('#bounty-info'\)\.hide\(\)/);
-});

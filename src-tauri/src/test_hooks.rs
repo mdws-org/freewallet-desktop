@@ -24,6 +24,13 @@ pub fn test_report(text: String) {
     println!("FWTEST {text}");
 }
 
+/// Only the macOS webview is asked for a snapshot; the art check runs there.
+#[cfg(not(target_os = "macos"))]
+#[tauri::command]
+pub async fn test_snapshot(path: String) -> Result<(), String> {
+    Err(format!("no snapshot on this system: {path}"))
+}
+
 /// Write a TIFF snapshot of the main webview to `path`. A sandboxed frame has
 /// an opaque origin, so the page cannot see what it rendered; the art check in
 /// scripts/app-check.mjs reads the pixels from this snapshot instead.

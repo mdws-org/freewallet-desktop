@@ -1,14 +1,14 @@
 [
   {
-    "keys_json": "{\"1ExampleAddress\":\"an imported key\"}",
+    "keys_json": "{\"1HnQQ53fo4kpYPcxrbx5zECt9bi5jMR2ux\":\"L5TSpmTeeNPAFXzD9mccGyBq15QCcr3UmHZBndAr9miwXeM8sVta\"}",
     "password": "a password 12",
-    "record": "{\"v\":2,\"crypto\":{\"v\":2,\"kdf\":\"pbkdf2-sha256\",\"iter\":600000,\"salt\":\"b96c25b3902147cd12dcad2f2feddebc\",\"verifier\":\"aac083ca09a3cf805f5513ccd63f45c29551e8fa28a7bfc04949c1c537738b05\"},\"wallet\":\"{\\\"v\\\":2,\\\"iv\\\":\\\"6b83bbb3d0b6864067c4e34eae700446\\\",\\\"ct\\\":\\\"qSw06KqrcHQBOH7MzPQE4Sca9v4R+0kDSzqR1qpVZWTFYAkJ2dybfJgtHuHiDPnF\\\",\\\"mac\\\":\\\"f7ef6e6d4fe89d0ca31f357cd03b562aaf9d6d36f67fe9a53bcc76b395cb940b\\\"}\",\"keys\":\"{\\\"v\\\":2,\\\"iv\\\":\\\"83076a5fb04f5b4b4d4a90c77f598506\\\",\\\"ct\\\":\\\"FBS4YuCxtFewjX2GOY4V+sIP0nqXyM745yuqLvH9S8mciIFM7q6ofRxPLJcOsDik\\\",\\\"mac\\\":\\\"d2a8f9d21c7bab301d4ba53959bea1d1773d8c71fbc1330994c93a9792004962\\\"}\"}",
+    "record": "{\"v\":2,\"crypto\":{\"v\":2,\"kdf\":\"argon2id\",\"m\":65536,\"t\":3,\"p\":1,\"salt\":\"79c26bf80d78872c2e15ff3637d1b5a9\",\"verifier\":\"b41240cec95ab0ee02ffa6d25d06dc92c2b632955990856f2943bf51b9bbfd7d\"},\"wallet\":\"{\\\"v\\\":2,\\\"iv\\\":\\\"c071bba4997306707596d42cace13048\\\",\\\"ct\\\":\\\"iOd1r/uBkQbaMD4vo+K8AAFOopgW7V0UkrFoBuUrcuXHzEbZBZDoZCgy6PNkyzeJ\\\",\\\"mac\\\":\\\"1641c399fbf664aa24889be9e696f16695d329594f9f3edd79ead5293e114074\\\"}\",\"keys\":\"{\\\"v\\\":2,\\\"iv\\\":\\\"4ded7ce9ec40e03399beb7d49beea2c3\\\",\\\"ct\\\":\\\"qm8WsqLMtag5YHrvT8aDbj5ii1axADJ6rBONZf9qhGNKKbLTH3dxFFVcjdfmEhhanILoG/6W5M75f5zffLNmYAM1d2eZ8XvPHeK15dQvjW6vmHYk5w27qYhtiViwlkcy\\\",\\\"mac\\\":\\\"015ef13ac3c4252a18359d46a296bed2f0ba28d0d072203ad19d414a337db31d\\\"}\"}",
     "seed": "bf8f308e4191144e07fc210a009c6238"
   },
   {
-    "keys_json": "{\"1ExampleAddress\":\"an imported key\"}",
+    "keys_json": "{\"17sH3XuDoyEPWt6DCxBJp6QGQ8BSyhDDEZ\":\"L1KUm31dz6WvYkVEwktjzzM4BA4KiAXg9vCttAUVyZwLMFxm4ZLP\"}",
     "password": "pässwörd ünïcode 34",
-    "record": "{\"v\":2,\"crypto\":{\"v\":2,\"kdf\":\"pbkdf2-sha256\",\"iter\":600000,\"salt\":\"88bf4a2609aefddeee6d0a600f56bc86\",\"verifier\":\"7e03327b671210a3a3d6ff60dca42ab8b5f583736d143d33adbd6dbf98977da3\"},\"wallet\":\"{\\\"v\\\":2,\\\"iv\\\":\\\"eaebbe459c766b3fef08a8c5c92fc1a0\\\",\\\"ct\\\":\\\"q/egOmo8ZhMIKoF11y10H0ns7Ch7CymFhrABDPfmnZReEjgN2mutJdoApr4G1XAt\\\",\\\"mac\\\":\\\"b139d767365de5d47e36d2ec6edcd4d36dc883b720292e282a3dea0d91ffebf3\\\"}\",\"keys\":\"{\\\"v\\\":2,\\\"iv\\\":\\\"6e4b1e049a0caf0f3c8214e10236e6e3\\\",\\\"ct\\\":\\\"MvCNZyHqO2oG6RLi5P4OBp9kawufITomdIPK+ld0tLgfpLp2lIkgkIOuQjOrot5+\\\",\\\"mac\\\":\\\"d634e4c6c714f016119c03ba658f98ce369bbcbb35605a05a03ef533f6467bd0\\\"}\"}",
+    "record": "{\"v\":2,\"crypto\":{\"v\":2,\"kdf\":\"argon2id\",\"m\":65536,\"t\":3,\"p\":1,\"salt\":\"eb52a3fd5617d4a04b32d57fb788d598\",\"verifier\":\"f661a441c50fd06da5961328873af260b5adec224e48041592df11f1b1cc82dc\"},\"wallet\":\"{\\\"v\\\":2,\\\"iv\\\":\\\"f4a80b2cce7b6630de08e005d4af6e40\\\",\\\"ct\\\":\\\"lCYMy9GKLvrEuFGvH4OC/d6mLFCNRQxxDgMvBC5TculY5w5Hz9tlZdriSnrZ9gri\\\",\\\"mac\\\":\\\"e295853506201f6fe8524905af68d238fbfa5cb41ba8a802c31e0243ad4c8464\\\"}\",\"keys\":\"{\\\"v\\\":2,\\\"iv\\\":\\\"2843f26da272462e85249201d4f02e5d\\\",\\\"ct\\\":\\\"aMXELaYckUb7kpms29OXLkq9o+0Wmr/V6Fd6eZVvp+J0K6IV19SCeDbOjkqbdLFySbe19SwrgahWa1rkFGGgsieJfQLY8I6RbjoSloLnUMdjEDF0hYcAKInqTiyZSSTO\\\",\\\"mac\\\":\\\"9b69e74adb2b82b3c39b136f72789937cd217139efa394645898b5a4d40fb4b9\\\"}\"}",
     "seed": "11ad2aae256d231c6ae66fc26103f925"
   }
 ]

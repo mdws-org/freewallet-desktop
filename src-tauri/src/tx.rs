@@ -8,12 +8,9 @@
 //! is. A transaction with a part that cannot be explained is refused. `sign`
 //! then computes the digests here and places the signatures (sign.rs).
 //!
-//! What an input is worth comes from one of two places. A parent transaction,
-//! accepted only when its hash is the txid the input names, gives the amount
-//! and script for any input. Without the parent, an amount the page states is
-//! used for a Segwit or Taproot input of the source address: those signatures
-//! cover the amount and the script, so a wrong statement makes a transaction
-//! the network refuses.
+//! What an input is worth comes from its parent transaction, accepted only
+//! when its hash is the txid the input names. An input with no such parent is
+//! refused.
 
 use std::collections::HashMap;
 

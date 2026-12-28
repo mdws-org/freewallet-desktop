@@ -8,9 +8,9 @@
 // what the shell last reported: whether the wallet is unlocked, whether
 // Auto-BTCpay is on, and the account's public key.
 //
-// Signatures are made in the shell: the page builds a transaction, sends the
-// digests to sign for one address (sign) or the text of a message
-// (signMessage), and gets signatures back. publicKey gives the key the page
+// Signatures are made in the shell: the page builds a transaction and sends
+// it with the transactions its inputs spend (signTransaction), or sends the
+// text of a message (signMessage), and gets the signed result back. publicKey gives the key the page
 // needs to build with.
 //
 // The page shows the passphrase and a private key when the user asks to view

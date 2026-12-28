@@ -42,7 +42,7 @@ node build.js
 
 ## Frogwallet 3.0 (in development)
 
-The `v3` branch holds the next version, named Frogwallet: the same pages inside a Rust shell (Tauri v2, in `src-tauri`) that holds the wallet's secrets and reads a transaction before it signs it. It has not been released. To build it, install Rust and Node 22, then:
+The `v3` branch holds the next version, named Frogwallet: the same pages inside a Rust shell (Tauri v2, in `src-tauri`) that holds the wallet's secrets and reads a transaction before it signs it. It has not been released. To build it, install Rust and Node 24, then:
 
 ```shell
 cd src-tauri

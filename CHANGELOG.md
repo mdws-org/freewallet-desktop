@@ -6,6 +6,7 @@ Releases of this fork. Upstream is jdogresorg/freewallet-desktop; its releases a
 
 - The Bitcoin balance lookup no longer falls back to the CoinDaddy indexd server, which was reached over plain HTTP and so sent the address unencrypted. The three HTTPS sources (BlockCypher, Blockstream, chain.so) remain, tried in that order.
 - A website or link in asset information written without a scheme now opens as `https://`. An explicit `http://` link is unchanged.
+- Legacy, segwit and P2SH-data transactions are signed by the same library the Taproot code uses (`@noble/curves`, through `js/bitcoinjs6.min.js`), where they used the elliptic copies inside the two older bundles. The signed transactions are byte for byte the same as before; `tests/signing-ecdsa.test.cjs` holds them to that. Message signing is unchanged.
 
 ## 2.2.1 - 2026-12-22
 

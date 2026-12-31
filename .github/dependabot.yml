@@ -1,0 +1,34 @@
+version: 2
+updates:
+  # Runtime dependencies shipped in the app, and nw-builder.
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+
+  # Pinned build tree for js/bitcoinjs6.min.js. A bump here only takes effect
+  # once the bundle is rebuilt with `node build.cjs` and committed.
+  - package-ecosystem: npm
+    directory: /vendor-src
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+
+  # The Tauri app exists only on the v3 branch.
+  - package-ecosystem: cargo
+    directory: /src-tauri
+    target-branch: v3
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7

@@ -1,5 +1,7 @@
 # FreeWallet Desktop
 
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/mdws-org/freewallet-desktop/badge)](https://scorecard.dev/viewer/?uri=github.com/mdws-org/freewallet-desktop)
+
 FreeWallet is a free wallet for Bitcoin and Counterparty.
 
 ## Fork of jdogresorg/freewallet-desktop
@@ -44,7 +46,7 @@ node build.js
 
 Open an issue on [this repository](https://github.com/mdws-org/freewallet-desktop/issues). Do not report problems with this fork to the upstream project.
 
-For a security vulnerability, report it privately through [GitHub private vulnerability reporting](https://github.com/mdws-org/freewallet-desktop/security/advisories/new). Do not open a public issue.
+For a security vulnerability, report it privately through [GitHub private vulnerability reporting](https://github.com/mdws-org/freewallet-desktop/security/advisories/new). Do not open a public issue. [SECURITY.md](SECURITY.md) states what the fork ships, which checks run, and the known risks it accepts.
 
 ## License
 

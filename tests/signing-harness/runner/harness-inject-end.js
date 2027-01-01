@@ -66,7 +66,7 @@
       ls.setItem('licenseAgreementAccept', 1);
       ls.setItem('donateAgreementAccept', 1);
       NS.WALLET_NETWORK = 1;
-      createWallet(job.keys.mnemonic, false);
+      createWallet(job.keys.mnemonic, false, job.password);
       res.imported = { c: addWalletPrivkey(job.keys.wif.c), u: addWalletPrivkey(job.keys.wif.u) };
       if (isFW) res.imported.w = addWalletPrivkey('p2wpkh:' + job.keys.wif.w);
     }
